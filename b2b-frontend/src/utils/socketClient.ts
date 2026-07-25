@@ -1,7 +1,7 @@
 import { io, Socket } from 'socket.io-client';
 import * as SecureStore from 'expo-secure-store'; 
 
-const SOCKET_URL = 'http://192.168.1.8:3000'; 
+const SOCKET_URL = 'https://dukaansetu-tvey.onrender.com'; 
 
 class SocketClient {
   private socket: Socket | null = null;
@@ -20,8 +20,8 @@ class SocketClient {
       transports: ['websocket'] 
     });
 
-    this.socket.on('connect', () => console.log('🟢 Socket Connected!'));
-    this.socket.on('disconnect', () => console.log('🔴 Socket Disconnected'));
+    this.socket.on('connect', () => console.log('Socket Connected!'));
+    this.socket.on('disconnect', () => console.log('Socket Disconnected'));
     this.socket.on('connect_error', (err: Error) => {
       console.error('Socket Connection Error:', err.message);
     });

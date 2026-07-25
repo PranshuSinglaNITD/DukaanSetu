@@ -20,7 +20,7 @@ export default function LedgerPreviewScreen({ navigation }: any) {
   const [endDate, setEndDate] = useState<Date | null>(null);
   const [pickerConfig, setPickerConfig] = useState<{show: boolean, mode: 'start' | 'end'}>({ show: false, mode: 'start' });
 
-  const BACKEND_BASE_URL = 'http://192.168.1.8:3000/api/analytics/export'; 
+  const BACKEND_BASE_URL = 'https://dukaansetu-tvey.onrender.com/api/analytics/export'; 
 
   const formatDateString = (dateObj: Date) => {
     const yyyy = dateObj.getFullYear();

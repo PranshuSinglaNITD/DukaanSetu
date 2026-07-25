@@ -17,7 +17,7 @@ export default function KhataScreen() {
   const [paymentAmount, setPaymentAmount] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const BACKEND_URL = 'http://192.168.1.8:3000/api/khata';
+  const BACKEND_URL = 'https://dukaansetu-tvey.onrender.com/api/khata';
 
   const loadKhata = async () => {
     setIsLoading(true);

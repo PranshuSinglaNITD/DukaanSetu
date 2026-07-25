@@ -1,6 +1,5 @@
 import prisma from '../../utils/db.js';
 import redisClient from '../../utils/redis.js'; // 🚨 NEW: Docker Redis Client
-import { sendAppNotification } from '../../utils/NotificationService.js';
 
 // Deletes the cached room AND the inboxes of both users simultaneously
 const invalidateNegotiationCaches = async (negotiationId, buyerId, sellerId) => {
@@ -46,13 +45,7 @@ export const startNegotiation = async (req, res) => {
 
     //Clear inboxes so the new thread appears instantly on their screens
     await invalidateNegotiationCaches(null, buyerId, sellerId);
-
-    await sendAppNotification(
-      sellerId, 
-      "New Offer Received", 
-      `A buyer just offered ₹${offerPrice} for your product.`, 
-      "NEGOTIATION"
-    );
+    
 
     res.status(201).json({ status: 'success', data: negotiation });
   } catch (error) {

@@ -183,7 +183,7 @@ export default function ReviewForm({ route, navigation }: any) {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+      <StatusBar barStyle="dark-content" />
 
       {/* Top Bar */}
       <View style={styles.topBar}>

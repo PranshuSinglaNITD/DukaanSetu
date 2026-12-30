@@ -10,59 +10,66 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  Image,
+  StatusBar,
   TextInputProps,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { AuthContext } from '../context/AuthContext';
 
 type TextInputRef = React.ComponentRef<typeof TextInput>;
 
-// ─── Constants ────────────────────────────────────────────────────────────────
-const SAFFRON = '#f97316';
-const NAVY    = '#1e293b';
+// Update this path if your screens folder is at a different depth
+const BRAND_LOGO = require('../../assets/dukaansetu-logo.png');
+
+const BRAND_GREEN = '#165B33';
+const TERRACOTTA = '#D85130';
+const SLATE_DARK = '#0F172A';
 
 type Role = 'RETAILER' | 'WHOLESALER' | 'FARMER';
 
 const ROLES: { key: Role; label: string; icon: string; desc: string }[] = [
   {
-    key:   'RETAILER',
+    key: 'RETAILER',
     label: 'Retailer',
-    icon:  '🏪',
-    desc:  'Buy wholesale & sell locally',
+    icon: 'storefront-outline',
+    desc: 'Source bulk stock locally',
   },
   {
-    key:   'WHOLESALER',
+    key: 'WHOLESALER',
     label: 'Wholesaler',
-    icon:  '🏭',
-    desc:  'Supply goods in bulk',
+    icon: 'warehouse',
+    desc: 'Arhatiya & bulk supply',
   },
   {
-    key:   'FARMER',
+    key: 'FARMER',
     label: 'Farmer',
-    icon:  '🌾',
-    desc:  'Sell produce to mandis',
+    icon: 'sprout-outline',
+    desc: 'Sell harvest to mandis',
   },
 ];
 
 // ─── Password Strength ────────────────────────────────────────────────────────
 const getStrength = (pw: string): { level: number; label: string; color: string } => {
-  if (!pw) return { level: 0, label: '', color: '#e2e8f0' };
+  if (!pw) return { level: 0, label: '', color: '#E2E8F0' };
   let score = 0;
-  if (pw.length >= 8)          score++;
-  if (/[A-Z]/.test(pw))        score++;
-  if (/[0-9]/.test(pw))        score++;
+  if (pw.length >= 8) score++;
+  if (/[A-Z]/.test(pw)) score++;
+  if (/[0-9]/.test(pw)) score++;
   if (/[^A-Za-z0-9]/.test(pw)) score++;
 
   const map = [
-    { level: 0, label: '',       color: '#e2e8f0' },
-    { level: 1, label: 'Weak',   color: '#ef4444' },
-    { level: 2, label: 'Fair',   color: '#f97316' },
-    { level: 3, label: 'Good',   color: '#eab308' },
-    { level: 4, label: 'Strong', color: '#22c55e' },
+    { level: 0, label: '', color: '#E2E8F0' },
+    { level: 1, label: 'Weak', color: '#DC2626' },
+    { level: 2, label: 'Fair', color: '#D97706' },
+    { level: 3, label: 'Good', color: '#0284C7' },
+    { level: 4, label: 'Strong', color: '#16A34A' },
   ];
   return map[score] ?? map[0];
 };
 
-// ─── Labelled Input (reusable) ────────────────────────────────────────────────
+// ─── Labelled Input ───────────────────────────────────────────────────────────
 interface LabelledInputProps extends TextInputProps {
   label: string;
   error?: string;
@@ -79,7 +86,7 @@ const LabelledInput = React.forwardRef<TextInputRef, LabelledInputProps>(
         <TextInput
           ref={ref}
           style={[fieldStyles.input, style]}
-          placeholderTextColor="#94a3b8"
+          placeholderTextColor="#94A3B8"
           {...props}
         />
         {suffix}
@@ -92,35 +99,50 @@ const LabelledInput = React.forwardRef<TextInputRef, LabelledInputProps>(
 LabelledInput.displayName = 'LabelledInput';
 
 const fieldStyles = StyleSheet.create({
-  wrapper:  { marginBottom: 16 },
-  label:    { fontSize: 13, fontWeight: '700', color: '#374151', marginBottom: 6, letterSpacing: 0.2 },
-  row: {
-    flexDirection: 'row', alignItems: 'center',
-    backgroundColor: '#f8fafc', borderRadius: 12,
-    borderWidth: 1.5, borderColor: '#e2e8f0',
-    paddingHorizontal: 12, minHeight: 52,
+  wrapper: { marginBottom: 14 },
+  label: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#334155',
+    marginBottom: 6,
+    letterSpacing: 0.2,
   },
-  rowError: { borderColor: '#ef4444', backgroundColor: '#fff5f5' },
-  input:    { flex: 1, fontSize: 16, color: NAVY, paddingVertical: Platform.OS === 'ios' ? 14 : 10 },
-  error:    { fontSize: 12, color: '#ef4444', marginTop: 4, marginLeft: 2 },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: 12,
+    minHeight: 48,
+  },
+  rowError: { borderColor: '#DC2626', backgroundColor: '#FEF2F2' },
+  input: {
+    flex: 1,
+    fontSize: 15,
+    color: SLATE_DARK,
+    paddingVertical: Platform.OS === 'ios' ? 12 : 9,
+  },
+  error: { fontSize: 11.5, color: '#DC2626', fontWeight: '600', marginTop: 4, marginLeft: 2 },
 });
 
 // ─── Main Screen ──────────────────────────────────────────────────────────────
 export default function RegisterScreen({ navigation }: any) {
-  const [name,        setName]        = useState('');
-  const [phone,       setPhone]       = useState('');
-  const [city,        setCity]        = useState('');
-  const [password,    setPassword]    = useState('');
-  const [confirmPw,   setConfirmPw]   = useState('');
-  const [role,        setRole]        = useState<Role>('RETAILER');
-  const [showPw,      setShowPw]      = useState(false);
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [city, setCity] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPw, setConfirmPw] = useState('');
+  const [role, setRole] = useState<Role>('RETAILER');
+  const [showPw, setShowPw] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
-  const [loading,     setLoading]     = useState(false);
-  const [errors,      setErrors]      = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const phoneRef   = useRef<TextInputRef>(null);
-  const cityRef    = useRef<TextInputRef>(null);
-  const pwRef      = useRef<TextInputRef>(null);
+  const phoneRef = useRef<TextInputRef>(null);
+  const cityRef = useRef<TextInputRef>(null);
+  const pwRef = useRef<TextInputRef>(null);
   const confirmRef = useRef<TextInputRef>(null);
 
   // @ts-ignore
@@ -131,9 +153,9 @@ export default function RegisterScreen({ navigation }: any) {
   const clearError = (key: string) =>
     setErrors((prev) => {
       if (!prev[key]) return prev;
-      const n = { ...prev };
-      delete n[key];
-      return n;
+      const next = { ...prev };
+      delete next[key];
+      return next;
     });
 
   // Supports typing 10 digits OR pasting +919810000001 / 919810000001 / 09810000001
@@ -148,33 +170,31 @@ export default function RegisterScreen({ navigation }: any) {
     clearError('phone');
   };
 
-  // ── Validation ───────────────────────────────────────────────────────────
   const validate = (): boolean => {
     const e: Record<string, string> = {};
 
-    if (!name.trim())                e.name      = 'Full name is required';
-    else if (name.trim().length < 2) e.name      = 'Name must be at least 2 characters';
+    if (!name.trim()) e.name = 'Full name or firm name is required';
+    else if (name.trim().length < 2) e.name = 'Name must be at least 2 characters';
 
     const digits = phone.replace(/\D/g, '');
-    if (!digits)                     e.phone     = 'Phone number is required';
-    else if (digits.length !== 10)   e.phone     = 'Enter a valid 10-digit number';
+    if (!digits) e.phone = 'Mobile number is required';
+    else if (digits.length !== 10) e.phone = 'Enter a valid 10-digit number';
 
-    if (!city.trim())                e.city      = 'City is required';
-    else if (city.trim().length < 2) e.city      = 'Enter a valid city name';
+    if (!city.trim()) e.city = 'City or district is required';
+    else if (city.trim().length < 2) e.city = 'Enter a valid city or district name';
 
-    if (!password)                   e.password  = 'Password is required';
-    else if (password.length < 8)    e.password  = 'Must be at least 8 characters';
+    if (!password) e.password = 'Password is required';
+    else if (password.length < 8) e.password = 'Password must be at least 8 characters';
 
-    if (!confirmPw)                  e.confirmPw = 'Please confirm your password';
+    if (!confirmPw) e.confirmPw = 'Please confirm your password';
     else if (confirmPw !== password) e.confirmPw = 'Passwords do not match';
 
     setErrors(e);
     return Object.keys(e).length === 0;
   };
 
-  // ── Submit ───────────────────────────────────────────────────────────────
   const handleRegister = async () => {
-    if (!validate()) return;
+    if (loading || !validate()) return;
 
     setLoading(true);
     try {
@@ -187,322 +207,454 @@ export default function RegisterScreen({ navigation }: any) {
         city.trim()
       );
       if (!response?.success) {
-        Alert.alert('Registration Failed', response?.message ?? 'Please try again.');
+        Alert.alert('Registration Failed', response?.message ?? 'Please check your details and try again.');
       }
     } catch {
-      Alert.alert('Network Error', 'Unable to connect. Check your internet connection.');
+      Alert.alert('Connection Error', 'Unable to connect. Check your internet connection.');
     } finally {
       setLoading(false);
     }
   };
 
+  const showPolicyInfo = () => {
+    Alert.alert(
+      'DukaanSetu Trade Terms',
+      'Trade records, Khata ledgers, and verified delivery ratings are maintained per registered business account.'
+    );
+  };
+
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-    >
-      <ScrollView
-        contentContainerStyle={styles.scroll}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <StatusBar barStyle="dark-content" />
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        {/* ── Back + Header ──────────────────────────────────────────────── */}
-        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
-          <Text style={styles.backText}>← Back to Login</Text>
-        </TouchableOpacity>
-
-        <View style={styles.header}>
-          <View style={styles.logoMark}>
-            <Text style={styles.logoMarkText}>D</Text>
-          </View>
-          <Text style={styles.title}>Create Account</Text>
-          <Text style={styles.subtitle}>Join the DukaanSetu network</Text>
-        </View>
-
-        {/* ── Role Selector ──────────────────────────────────────────────── */}
-        <View style={styles.card}>
-          <Text style={styles.sectionLabel}>I am a…</Text>
-          <View style={styles.roleRow}>
-            {ROLES.map((r) => {
-              const active = role === r.key;
-              return (
-                <TouchableOpacity
-                  key={r.key}
-                  style={[styles.roleCard, active && styles.roleCardActive]}
-                  onPress={() => setRole(r.key)}
-                  activeOpacity={0.8}
-                >
-                  <Text style={styles.roleIcon}>{r.icon}</Text>
-                  <Text style={[styles.roleLabel, active && styles.roleLabelActive]}>
-                    {r.label}
-                  </Text>
-                  <Text style={[styles.roleDesc, active && styles.roleDescActive]}>
-                    {r.desc}
-                  </Text>
-                  {active && (
-                    <View style={styles.roleCheck}>
-                      <Text style={styles.roleCheckText}>✓</Text>
-                    </View>
-                  )}
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-
-        {/* ── Personal Details ───────────────────────────────────────────── */}
-        <View style={styles.card}>
-          <Text style={styles.sectionLabel}>Your Details</Text>
-
-          {/* Full Name */}
-          <LabelledInput
-            label="Full Name / Shop Name"
-            placeholder="e.g. Ramesh Traders"
-            value={name}
-            onChangeText={(t) => { setName(t); clearError('name'); }}
-            returnKeyType="next"
-            onSubmitEditing={() => phoneRef.current?.focus()}
-            autoCapitalize="words"
-            autoComplete="name"
-            textContentType="name"
-            error={errors.name}
-            prefix={<Text style={styles.inputIcon}>👤</Text>}
-          />
-
-          {/* Phone */}
-          <LabelledInput
-            ref={phoneRef}
-            label="Mobile Number"
-            placeholder="10-digit number"
-            keyboardType="phone-pad"
-            value={phone}
-            onChangeText={handlePhoneChange}
-            returnKeyType="next"
-            onSubmitEditing={() => cityRef.current?.focus()}
-            autoComplete="tel"
-            textContentType="telephoneNumber"
-            error={errors.phone}
-            prefix={
-              <View style={styles.phonePrefix}>
-                <Text style={styles.phonePrefixText}>🇮🇳 +91</Text>
-              </View>
-            }
-          />
-
-          {/* City Field */}
-          <LabelledInput
-            ref={cityRef}
-            label="City / District"
-            placeholder="e.g. Ludhiana, Delhi"
-            value={city}
-            onChangeText={(t) => { setCity(t); clearError('city'); }}
-            returnKeyType="next"
-            onSubmitEditing={() => pwRef.current?.focus()}
-            autoCapitalize="words"
-            error={errors.city}
-            prefix={<Text style={styles.inputIcon}>📍</Text>}
-          />
-
-          {/* Password */}
-          <LabelledInput
-            ref={pwRef}
-            label="Password"
-            placeholder="Minimum 8 characters"
-            secureTextEntry={!showPw}
-            autoCapitalize="none"
-            autoCorrect={false}
-            value={password}
-            onChangeText={(t) => { setPassword(t); clearError('password'); }}
-            returnKeyType="next"
-            onSubmitEditing={() => confirmRef.current?.focus()}
-            autoComplete="new-password"
-            textContentType="newPassword"
-            error={errors.password}
-            prefix={<Text style={styles.inputIcon}>🔒</Text>}
-            suffix={
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {/* ── Top Bar + Compact Logo Banner ──────────────────────────────── */}
+          <View style={styles.brandBanner}>
+            <View style={styles.topNavRow}>
               <TouchableOpacity
-                onPress={() => setShowPw((v) => !v)}
-                style={styles.eyeBtn}
+                style={styles.backBtn}
+                onPress={() => navigation.goBack()}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
-                <Text style={{ fontSize: 16, color: '#94a3b8' }}>{showPw ? '🙈' : '👁️'}</Text>
+                <Ionicons name="arrow-back" size={20} color={SLATE_DARK} />
+                <Text style={styles.backText}>Back</Text>
               </TouchableOpacity>
-            }
-          />
-
-          {/* Password strength bar */}
-          {password.length > 0 && (
-            <View style={styles.strengthWrapper}>
-              <View style={styles.strengthBars}>
-                {[1, 2, 3, 4].map((i) => (
-                  <View
-                    key={i}
-                    style={[
-                      styles.strengthSegment,
-                      { backgroundColor: i <= strength.level ? strength.color : '#e2e8f0' },
-                    ]}
-                  />
-                ))}
-              </View>
-              {strength.label ? (
-                <Text style={[styles.strengthLabel, { color: strength.color }]}>
-                  {strength.label}
-                </Text>
-              ) : null}
+              <Text style={styles.topNavTitle}>New Trade Account</Text>
+              <View style={{ width: 64 }} />
             </View>
-          )}
 
-          {/* Confirm Password */}
-          <LabelledInput
-            ref={confirmRef}
-            label="Confirm Password"
-            placeholder="Re-enter password"
-            secureTextEntry={!showConfirm}
-            autoCapitalize="none"
-            autoCorrect={false}
-            value={confirmPw}
-            onChangeText={(t) => { setConfirmPw(t); clearError('confirmPw'); }}
-            returnKeyType="done"
-            onSubmitEditing={handleRegister}
-            autoComplete="new-password"
-            textContentType="newPassword"
-            error={errors.confirmPw}
-            prefix={<Text style={styles.inputIcon}>🔒</Text>}
-            suffix={
-              <TouchableOpacity
-                onPress={() => setShowConfirm((v) => !v)}
-                style={styles.eyeBtn}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Text style={{ fontSize: 16, color: '#94a3b8' }}>{showConfirm ? '🙈' : '👁️'}</Text>
-              </TouchableOpacity>
-            }
-          />
+            <View style={styles.logoFrame}>
+              <Image source={BRAND_LOGO} style={styles.logoImage} resizeMode="contain" />
+            </View>
+          </View>
 
-          {/* Register Button */}
-          <TouchableOpacity
-            style={[styles.registerBtn, loading && styles.registerBtnDisabled]}
-            onPress={handleRegister}
-            disabled={loading}
-            activeOpacity={0.85}
-          >
-            {loading ? (
-              <View style={styles.loadingRow}>
-                <ActivityIndicator color="#fff" size="small" />
-                <Text style={styles.registerBtnText}> Creating account…</Text>
+          <View style={styles.bodyWrap}>
+            {/* ── Role Selector Card ───────────────────────────────────────── */}
+            <View style={styles.card}>
+              <Text style={styles.sectionLabel}>1. SELECT YOUR TRADE ROLE</Text>
+              <View style={styles.roleRow}>
+                {ROLES.map((r) => {
+                  const active = role === r.key;
+                  return (
+                    <TouchableOpacity
+                      key={r.key}
+                      style={[styles.roleCard, active && styles.roleCardActive]}
+                      onPress={() => setRole(r.key)}
+                      activeOpacity={0.8}
+                    >
+                      <View style={[styles.roleIconWrap, active && styles.roleIconWrapActive]}>
+                        <MaterialCommunityIcons
+                          name={r.icon as any}
+                          size={22}
+                          color={active ? '#FFFFFF' : '#475569'}
+                        />
+                      </View>
+                      <Text style={[styles.roleLabel, active && styles.roleLabelActive]}>
+                        {r.label}
+                      </Text>
+                      <Text style={[styles.roleDesc, active && styles.roleDescActive]}>
+                        {r.desc}
+                      </Text>
+                      {active && (
+                        <View style={styles.roleCheck}>
+                          <Ionicons name="checkmark" size={11} color="#FFFFFF" />
+                        </View>
+                      )}
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
-            ) : (
-              <Text style={styles.registerBtnText}>Create Account →</Text>
-            )}
-          </TouchableOpacity>
+            </View>
 
-          <Text style={styles.termsNote}>
-            By registering, you agree to our{' '}
-            <Text style={styles.termsLink}>Terms of Service</Text>
-            {' '}&amp;{' '}
-            <Text style={styles.termsLink}>Privacy Policy</Text>
-          </Text>
-        </View>
+            {/* ── Account Details Card ─────────────────────────────────────── */}
+            <View style={styles.card}>
+              <Text style={styles.sectionLabel}>2. ACCOUNT &amp; DISTRICT DETAILS</Text>
 
-        {/* ── Login Link ────────────────────────────────────────────────── */}
-        <View style={styles.loginRow}>
-          <Text style={styles.loginPrompt}>Already on DukaanSetu? </Text>
-          <TouchableOpacity onPress={() => navigation.goBack()}>
-            <Text style={styles.loginLink}>Log In</Text>
-          </TouchableOpacity>
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+              <LabelledInput
+                label="Full Name / Shop or Firm Name"
+                placeholder="e.g. Aggarwal Traders"
+                value={name}
+                onChangeText={(t) => {
+                  setName(t);
+                  clearError('name');
+                }}
+                returnKeyType="next"
+                onSubmitEditing={() => phoneRef.current?.focus()}
+                autoCapitalize="words"
+                autoComplete="name"
+                textContentType="name"
+                error={errors.name}
+                prefix={
+                  <Ionicons
+                    name="person-outline"
+                    size={17}
+                    color="#64748B"
+                    style={styles.inputIcon}
+                  />
+                }
+              />
+
+              <LabelledInput
+                ref={phoneRef}
+                label="Mobile Number"
+                placeholder="10-digit mobile number"
+                keyboardType="phone-pad"
+                value={phone}
+                onChangeText={handlePhoneChange}
+                returnKeyType="next"
+                onSubmitEditing={() => cityRef.current?.focus()}
+                autoComplete="tel"
+                textContentType="telephoneNumber"
+                error={errors.phone}
+                prefix={
+                  <View style={styles.phonePrefix}>
+                    <Text style={styles.phonePrefixText}>+91</Text>
+                  </View>
+                }
+              />
+
+              <LabelledInput
+                ref={cityRef}
+                label="City / District Mandi"
+                placeholder="e.g. Ferozepur, Ludhiana, Delhi"
+                value={city}
+                onChangeText={(t) => {
+                  setCity(t);
+                  clearError('city');
+                }}
+                returnKeyType="next"
+                onSubmitEditing={() => pwRef.current?.focus()}
+                autoCapitalize="words"
+                error={errors.city}
+                prefix={
+                  <Ionicons
+                    name="location-outline"
+                    size={17}
+                    color="#64748B"
+                    style={styles.inputIcon}
+                  />
+                }
+              />
+
+              <LabelledInput
+                ref={pwRef}
+                label="Password"
+                placeholder="Minimum 8 characters"
+                secureTextEntry={!showPw}
+                autoCapitalize="none"
+                autoCorrect={false}
+                value={password}
+                onChangeText={(t) => {
+                  setPassword(t);
+                  clearError('password');
+                }}
+                returnKeyType="next"
+                onSubmitEditing={() => confirmRef.current?.focus()}
+                autoComplete="new-password"
+                textContentType="newPassword"
+                error={errors.password}
+                prefix={
+                  <Ionicons
+                    name="lock-closed-outline"
+                    size={17}
+                    color="#64748B"
+                    style={styles.inputIcon}
+                  />
+                }
+                suffix={
+                  <TouchableOpacity
+                    onPress={() => setShowPw((v) => !v)}
+                    style={styles.eyeBtn}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Ionicons
+                      name={showPw ? 'eye-off-outline' : 'eye-outline'}
+                      size={20}
+                      color="#64748B"
+                    />
+                  </TouchableOpacity>
+                }
+              />
+
+              {password.length > 0 && (
+                <View style={styles.strengthWrapper}>
+                  <View style={styles.strengthBars}>
+                    {[1, 2, 3, 4].map((i) => (
+                      <View
+                        key={i}
+                        style={[
+                          styles.strengthSegment,
+                          { backgroundColor: i <= strength.level ? strength.color : '#E2E8F0' },
+                        ]}
+                      />
+                    ))}
+                  </View>
+                  {strength.label ? (
+                    <Text style={[styles.strengthLabel, { color: strength.color }]}>
+                      {strength.label}
+                    </Text>
+                  ) : null}
+                </View>
+              )}
+
+              <LabelledInput
+                ref={confirmRef}
+                label="Confirm Password"
+                placeholder="Re-enter your password"
+                secureTextEntry={!showConfirm}
+                autoCapitalize="none"
+                autoCorrect={false}
+                value={confirmPw}
+                onChangeText={(t) => {
+                  setConfirmPw(t);
+                  clearError('confirmPw');
+                }}
+                returnKeyType="done"
+                onSubmitEditing={handleRegister}
+                autoComplete="new-password"
+                textContentType="newPassword"
+                error={errors.confirmPw}
+                prefix={
+                  <Ionicons
+                    name="shield-checkmark-outline"
+                    size={17}
+                    color="#64748B"
+                    style={styles.inputIcon}
+                  />
+                }
+                suffix={
+                  <TouchableOpacity
+                    onPress={() => setShowConfirm((v) => !v)}
+                    style={styles.eyeBtn}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Ionicons
+                      name={showConfirm ? 'eye-off-outline' : 'eye-outline'}
+                      size={20}
+                      color="#64748B"
+                    />
+                  </TouchableOpacity>
+                }
+              />
+
+              <TouchableOpacity
+                style={[styles.registerBtn, loading && styles.registerBtnDisabled]}
+                onPress={handleRegister}
+                disabled={loading}
+                activeOpacity={0.85}
+              >
+                {loading ? (
+                  <View style={styles.loadingRow}>
+                    <ActivityIndicator color="#FFFFFF" size="small" />
+                    <Text style={styles.registerBtnText}> Creating account…</Text>
+                  </View>
+                ) : (
+                  <View style={styles.loadingRow}>
+                    <Text style={styles.registerBtnText}>Create Trade Account</Text>
+                    <Ionicons name="arrow-forward" size={17} color="#FFFFFF" style={{ marginLeft: 6 }} />
+                  </View>
+                )}
+              </TouchableOpacity>
+
+              <TouchableOpacity onPress={showPolicyInfo} activeOpacity={0.7}>
+                <Text style={styles.termsNote}>
+                  By registering, you agree to DukaanSetu’s{' '}
+                  <Text style={styles.termsLink}>Terms of Service</Text> &amp;{' '}
+                  <Text style={styles.termsLink}>Privacy Policy</Text>
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* ── Login Link ───────────────────────────────────────────────── */}
+            <View style={styles.loginRow}>
+              <Text style={styles.loginPrompt}>Already registered? </Text>
+              <TouchableOpacity onPress={() => navigation.goBack()}>
+                <Text style={styles.loginLink}>Sign In</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
-// ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
-  flex:   { flex: 1, backgroundColor: '#f1f5f9' },
-  scroll: { flexGrow: 1, paddingHorizontal: 20, paddingBottom: 40 },
+  safe: { flex: 1, backgroundColor: '#FFFFFF' },
+  flex: { flex: 1, backgroundColor: '#F3F5F8' },
+  scroll: { flexGrow: 1, paddingBottom: 34 },
 
-  // Back
-  backBtn:  { marginTop: Platform.OS === 'ios' ? 56 : 20, marginBottom: 4 },
-  backText: { fontSize: 14, fontWeight: '600', color: '#64748b' },
-
-  // Header
-  header:   { alignItems: 'center', paddingVertical: 20 },
-  logoMark: {
-    width: 56, height: 56, borderRadius: 14,
-    backgroundColor: SAFFRON,
-    alignItems: 'center', justifyContent: 'center',
-    marginBottom: 10,
-    shadowColor: SAFFRON, shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35, shadowRadius: 12, elevation: 8,
+  // White Header + Logo
+  brandBanner: {
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    paddingTop: 8,
+    paddingBottom: 12,
+    paddingHorizontal: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
   },
-  logoMarkText: { fontSize: 26, fontWeight: '900', color: '#fff' },
-  title:        { fontSize: 26, fontWeight: '800', color: NAVY, letterSpacing: -0.5 },
-  subtitle:     { fontSize: 14, color: '#64748b', marginTop: 4 },
+  topNavRow: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  backBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    width: 64,
+    paddingVertical: 4,
+  },
+  backText: { fontSize: 13, fontWeight: '700', color: SLATE_DARK },
+  topNavTitle: { fontSize: 14, fontWeight: '800', color: SLATE_DARK },
+  logoFrame: {
+    width: 176,
+    height: 112,
+    justifyContent: 'center',
+    alignItems: 'center',
+    overflow: 'hidden',
+  },
+  logoImage: {
+    width: 176,
+    height: 176,
+  },
 
-  // Card
+  bodyWrap: { paddingHorizontal: 16, paddingTop: 16 },
   card: {
-    backgroundColor: '#fff', borderRadius: 20, padding: 20,
-    shadowColor: '#000', shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.07, shadowRadius: 16, elevation: 4,
-    marginBottom: 16,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginBottom: 14,
   },
   sectionLabel: {
-    fontSize: 13, fontWeight: '800', color: '#94a3b8',
-    letterSpacing: 1, textTransform: 'uppercase', marginBottom: 14,
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: '#64748B',
+    letterSpacing: 0.9,
+    marginBottom: 12,
   },
 
-  // Role selector
-  roleRow:  { flexDirection: 'row', gap: 8 },
+  // Role Selector
+  roleRow: { flexDirection: 'row', gap: 8 },
   roleCard: {
-    flex: 1, borderWidth: 1.5, borderColor: '#e2e8f0',
-    borderRadius: 14, paddingVertical: 12, paddingHorizontal: 8,
+    flex: 1,
+    borderWidth: 1.5,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    paddingVertical: 11,
+    paddingHorizontal: 6,
     alignItems: 'center',
-    backgroundColor: '#f8fafc', position: 'relative',
+    backgroundColor: '#F8FAFC',
+    position: 'relative',
   },
   roleCardActive: {
-    borderColor: SAFFRON, backgroundColor: '#fff7ed',
+    borderColor: BRAND_GREEN,
+    backgroundColor: '#F0FDF4',
   },
-  roleIcon:        { fontSize: 24, marginBottom: 6 },
-  roleLabel:       { fontSize: 13, fontWeight: '800', color: '#475569', marginBottom: 4 },
-  roleLabelActive: { color: SAFFRON },
-  roleDesc:        { fontSize: 10, color: '#94a3b8', textAlign: 'center', lineHeight: 14 },
-  roleDescActive:  { color: '#c2410c' },
+  roleIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: '#E2E8F0',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 7,
+  },
+  roleIconWrapActive: { backgroundColor: BRAND_GREEN },
+  roleLabel: { fontSize: 12.5, fontWeight: '800', color: '#334155', marginBottom: 3 },
+  roleLabelActive: { color: BRAND_GREEN },
+  roleDesc: { fontSize: 10, color: '#64748B', textAlign: 'center', lineHeight: 13 },
+  roleDescActive: { color: '#14532D' },
   roleCheck: {
-    position: 'absolute', top: 6, right: 6,
-    width: 18, height: 18, borderRadius: 9,
-    backgroundColor: SAFFRON, alignItems: 'center', justifyContent: 'center',
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 17,
+    height: 17,
+    borderRadius: 9,
+    backgroundColor: TERRACOTTA,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  roleCheckText:   { color: '#fff', fontSize: 10, fontWeight: '800' },
 
-  // Input helpers
-  inputIcon:       { fontSize: 16, marginRight: 8, color: '#94a3b8' },
-  phonePrefix:     { paddingRight: 10, borderRightWidth: 1, borderRightColor: '#e2e8f0', marginRight: 10 },
-  phonePrefixText: { fontSize: 13, fontWeight: '600', color: '#475569' },
-  eyeBtn:          { paddingLeft: 8 },
+  // Input Helpers
+  inputIcon: { marginRight: 8 },
+  phonePrefix: {
+    paddingRight: 10,
+    borderRightWidth: 1,
+    borderRightColor: '#CBD5E1',
+    marginRight: 10,
+  },
+  phonePrefixText: { fontSize: 14, fontWeight: '800', color: SLATE_DARK },
+  eyeBtn: { paddingLeft: 8 },
 
-  // Strength bar
-  strengthWrapper: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: -8, marginBottom: 16 },
-  strengthBars:    { flexDirection: 'row', gap: 4, flex: 1 },
-  strengthSegment: { flex: 1, height: 4, borderRadius: 4 },
-  strengthLabel:   { fontSize: 12, fontWeight: '700', minWidth: 44 },
+  // Strength Bar
+  strengthWrapper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: -6,
+    marginBottom: 14,
+  },
+  strengthBars: { flexDirection: 'row', gap: 4, flex: 1 },
+  strengthSegment: { flex: 1, height: 4, borderRadius: 3 },
+  strengthLabel: { fontSize: 11.5, fontWeight: '700', minWidth: 42, textAlign: 'right' },
 
-  // Register button
+  // Submit Button
   registerBtn: {
-    backgroundColor: SAFFRON, borderRadius: 14,
-    paddingVertical: 16, alignItems: 'center', marginTop: 4,
-    shadowColor: SAFFRON, shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3, shadowRadius: 10, elevation: 6,
+    backgroundColor: BRAND_GREEN,
+    borderRadius: 11,
+    paddingVertical: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 4,
   },
-  registerBtnDisabled: { backgroundColor: '#fdba74', shadowOpacity: 0.1 },
-  registerBtnText:     { color: '#fff', fontSize: 17, fontWeight: '800', letterSpacing: 0.3 },
-  loadingRow:          { flexDirection: 'row', alignItems: 'center' },
+  registerBtnDisabled: { backgroundColor: '#649B7A' },
+  registerBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800', letterSpacing: 0.2 },
+  loadingRow: { flexDirection: 'row', alignItems: 'center' },
 
-  // Terms
-  termsNote: { fontSize: 11, color: '#94a3b8', textAlign: 'center', marginTop: 14, lineHeight: 17 },
-  termsLink: { color: SAFFRON, fontWeight: '600' },
+  termsNote: {
+    fontSize: 11,
+    color: '#64748B',
+    textAlign: 'center',
+    marginTop: 12,
+    lineHeight: 16,
+  },
+  termsLink: { color: TERRACOTTA, fontWeight: '700' },
 
-  // Login link
-  loginRow:    { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 4 },
-  loginPrompt: { fontSize: 15, color: '#64748b' },
-  loginLink:   { fontSize: 15, fontWeight: '700', color: SAFFRON },
+  loginRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 4 },
+  loginPrompt: { fontSize: 14, color: '#475569' },
+  loginLink: { fontSize: 14, fontWeight: '800', color: TERRACOTTA },
 });

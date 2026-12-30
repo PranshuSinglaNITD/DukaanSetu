@@ -10,21 +10,28 @@ import {
   TouchableOpacity,
   RefreshControl,
   ActivityIndicator,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { AuthContext } from '../context/AuthContext';
 import apiClient from '../api/client';
-import Header from '../components/Header';
 import Sidebar from '../components/Sidebar';
 // @ts-ignore
 import { getTrustDesignation } from '../utils/helper.js';
 
 const { width } = Dimensions.get('window');
 
+// Same asset path used in LoginScreen & RegisterScreen
+const BRAND_LOGO = require('../../assets/dukaansetu-logo.png');
+
+const BRAND_GREEN = '#165B33';
+const TERRACOTTA = '#D85130';
+const SLATE_NAVY = '#0F172A';
+
 type UserRole = 'FARMER' | 'WHOLESALER' | 'RETAILER';
 
-// Verify these route names match your Navigator registrations
+// Synced with your Sidebar & Navigator route names
 const ROUTES = {
   MARKETPLACE: 'Marketplace',
   PRODUCT_DETAIL: 'ProductDetail',
@@ -34,9 +41,10 @@ const ROUTES = {
   LIVE_TRACKING: 'LiveTracking',
   KHATA: 'Khata',
   ANALYTICS: 'Analytics',
-  LEDGER: 'LedgerPreview',
+  LEDGER: 'Ledger',
   NEGOTIATIONS: 'Negotiations',
-  INBOX: 'Inbox',
+  INBOX: 'InboxScreen',
+  AI_CHAT: 'Chat',
   INVENTORY: 'Inventory',
   ADD_PROPERTY: 'AddProperty',
   MY_REVIEWS: 'MyReviews',
@@ -70,6 +78,7 @@ interface LiveConsoleState {
   myListings: any[];
   mandiTicker: any[];
   inboxCount: number;
+  ratingStats: { averageRating: number; totalReviews: number } | null;
 }
 
 const ROLE_META: Record<UserRole, { deskLabel: string; hubRole: string }> = {
@@ -125,6 +134,7 @@ export default function LandingScreen({ navigation }: any) {
     myListings: [],
     mandiTicker: [],
     inboxCount: 0,
+    ratingStats: null,
   });
 
   const slideAnim = useRef(new Animated.Value(-width * 0.75)).current;
@@ -132,10 +142,15 @@ export default function LandingScreen({ navigation }: any) {
   const userRole = normalizeRole(user?.role);
   const roleMeta = ROLE_META[userRole];
   const userId = user?.id || user?.userId;
-  const avgRating = Number(user?.averageRating ?? 0);
-  const totalReviews = Number(user?.totalReviews ?? 0);
+
+  const avgRating = Number(
+    consoleData.ratingStats?.averageRating ?? user?.averageRating ?? 0
+  );
+  const totalReviews = Number(
+    consoleData.ratingStats?.totalReviews ?? user?.totalReviews ?? 0
+  );
   const trustBadge = getTrustDesignation(avgRating, totalReviews) || {
-    title: 'Standard Tier',
+    title: 'New Account',
     bg: '#1E293B',
     color: '#CBD5E1',
   };
@@ -148,7 +163,7 @@ export default function LandingScreen({ navigation }: any) {
       }
       if (!silent) setLoading(true);
 
-      const [analyticsRes, salesRes, ordersRes, listingsRes, mandiRes, inboxRes] =
+      const [analyticsRes, salesRes, ordersRes, listingsRes, mandiRes, inboxRes, reviewsRes] =
         await Promise.allSettled([
           apiClient.get('/analytics', { params: { period: '30d' } }),
           userRole !== 'RETAILER'
@@ -162,7 +177,16 @@ export default function LandingScreen({ navigation }: any) {
             : Promise.resolve({ data: { data: [] } }),
           apiClient.get('/products', { params: { limit: '6' } }),
           apiClient.get('/chat/inbox', { params: { limit: '10' } }),
+          apiClient.get(`/reviews/me/${userId}`),
         ]);
+
+      const freshRatingStats =
+        reviewsRes.status === 'fulfilled' && reviewsRes.value.data?.stats
+          ? {
+              averageRating: Number(reviewsRes.value.data.stats.averageRating ?? 0),
+              totalReviews: Number(reviewsRes.value.data.stats.totalReviews ?? 0),
+            }
+          : null;
 
       setConsoleData({
         analytics: analyticsRes.status === 'fulfilled' ? analyticsRes.value.data : null,
@@ -186,6 +210,7 @@ export default function LandingScreen({ navigation }: any) {
           inboxRes.status === 'fulfilled' && Array.isArray(inboxRes.value.data?.data)
             ? inboxRes.value.data.data.length
             : 0,
+        ratingStats: freshRatingStats,
       });
 
       setLastSyncedAt(new Date());
@@ -240,7 +265,7 @@ export default function LandingScreen({ navigation }: any) {
       (p) => p.isAvailable && Number(p.availableStock ?? p.stock ?? 0) > 0
     ).length;
 
-    // 1. Actionable Triage Queue (Top urgent operational items requiring sign-off)
+    // 1. Actionable Triage Queue
     const queue: TriageItem[] = [];
 
     if (sellerHolds.length > 0) {
@@ -339,7 +364,7 @@ export default function LandingScreen({ navigation }: any) {
       });
     }
 
-    // 2. Role-Specific Enterprise Modules (Structured 2-column institutional dock)
+    // 2. Role-Specific Enterprise Modules
     const sellerActionCount = sellerHolds.length + sellerWeighbridge.length + sellerPending.length;
     let roleModules: ModuleItem[];
 
@@ -351,7 +376,7 @@ export default function LandingScreen({ navigation }: any) {
           sub: `${sellerTransit.length} in transit`,
           icon: 'truck-delivery-outline',
           route: ROUTES.SELLER_SALES,
-          accent: '#0F172A',
+          accent: SLATE_NAVY,
           count: sellerActionCount,
           urgent: sellerHolds.length > 0 || sellerWeighbridge.length > 0,
         },
@@ -361,7 +386,7 @@ export default function LandingScreen({ navigation }: any) {
           sub: 'Limits & FIFO receipts',
           icon: 'book-open-page-variant-outline',
           route: ROUTES.KHATA,
-          accent: '#059669',
+          accent: BRAND_GREEN,
         },
         {
           key: 'mandi',
@@ -377,7 +402,7 @@ export default function LandingScreen({ navigation }: any) {
           sub: `${activeLotsCount} live lots`,
           icon: 'plus-box-outline',
           route: ROUTES.ADD_PRODUCT,
-          accent: '#B45309',
+          accent: TERRACOTTA,
         },
         {
           key: 'negotiations',
@@ -404,12 +429,12 @@ export default function LandingScreen({ navigation }: any) {
           accent: '#334155',
         },
         {
-          key: 'godowns',
-          label: 'Godown & Storage',
-          sub: 'List warehouse space',
-          icon: 'office-building-outline',
-          route: ROUTES.ADD_PROPERTY,
-          accent: '#475569',
+          key: 'ai',
+          label: 'MandiBrain AI',
+          sub: 'Khata & rate copilot',
+          icon: 'brain',
+          route: ROUTES.AI_CHAT,
+          accent: BRAND_GREEN,
         },
       ];
     } else if (userRole === 'RETAILER') {
@@ -420,7 +445,7 @@ export default function LandingScreen({ navigation }: any) {
           sub: 'Verified wholesale lots',
           icon: 'store-outline',
           route: ROUTES.MARKETPLACE,
-          accent: '#059669',
+          accent: BRAND_GREEN,
         },
         {
           key: 'orders',
@@ -438,7 +463,7 @@ export default function LandingScreen({ navigation }: any) {
           sub: 'Credit limits & dues',
           icon: 'book-open-page-variant-outline',
           route: ROUTES.KHATA,
-          accent: '#0F172A',
+          accent: SLATE_NAVY,
         },
         {
           key: 'negotiations',
@@ -446,7 +471,7 @@ export default function LandingScreen({ navigation }: any) {
           sub: 'Active negotiations',
           icon: 'handshake-outline',
           route: ROUTES.NEGOTIATIONS,
-          accent: '#B45309',
+          accent: TERRACOTTA,
         },
         {
           key: 'ledger',
@@ -473,7 +498,7 @@ export default function LandingScreen({ navigation }: any) {
           sub: `${activeLotsCount} live lots`,
           icon: 'plus-box-outline',
           route: ROUTES.ADD_PRODUCT,
-          accent: '#059669',
+          accent: BRAND_GREEN,
         },
         {
           key: 'sales',
@@ -481,7 +506,7 @@ export default function LandingScreen({ navigation }: any) {
           sub: `${sellerTransit.length} in transit`,
           icon: 'truck-delivery-outline',
           route: ROUTES.SELLER_SALES,
-          accent: '#0F172A',
+          accent: SLATE_NAVY,
           count: sellerActionCount,
           urgent: sellerHolds.length > 0 || sellerWeighbridge.length > 0,
         },
@@ -491,7 +516,7 @@ export default function LandingScreen({ navigation }: any) {
           sub: 'Lock rates & stock',
           icon: 'handshake-outline',
           route: ROUTES.NEGOTIATIONS,
-          accent: '#B45309',
+          accent: TERRACOTTA,
         },
         {
           key: 'khata',
@@ -520,7 +545,7 @@ export default function LandingScreen({ navigation }: any) {
       ];
     }
 
-    // 3. Recent Active Shipments / Orders Feed (Live visibility)
+    // 3. Recent Active Shipments / Orders Feed
     const combinedOps =
       userRole === 'RETAILER'
         ? orders.map((o) => ({ ...o, _opMode: 'INBOUND' }))
@@ -542,7 +567,48 @@ export default function LandingScreen({ navigation }: any) {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <StatusBar barStyle="dark-content" />
       <View style={styles.root}>
-        <Header toggleSidebar={toggleSidebar} />
+        {/* ─── SEAMLESS WHITE BRANDED TOP BAR ─── */}
+        <View style={styles.topBrandBar}>
+          <TouchableOpacity
+            style={styles.barIconBtn}
+            onPress={toggleSidebar}
+            activeOpacity={0.7}
+            accessibilityLabel="Open navigation menu"
+          >
+            <Ionicons name="menu-outline" size={24} color={SLATE_NAVY} />
+          </TouchableOpacity>
+
+          <View style={styles.barLogoFrame}>
+            <Image source={BRAND_LOGO} style={styles.barLogoImage} resizeMode="contain" />
+          </View>
+
+          <View style={styles.barRightActions}>
+            <TouchableOpacity
+              style={styles.barIconBtn}
+              onPress={() => navigation.navigate(ROUTES.AI_CHAT)}
+              activeOpacity={0.7}
+              accessibilityLabel="Open MandiBrain AI"
+            >
+              <MaterialCommunityIcons name="brain" size={20} color={BRAND_GREEN} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.barIconBtn}
+              onPress={() => navigation.navigate(ROUTES.INBOX)}
+              activeOpacity={0.7}
+              accessibilityLabel="Open Trade Inbox"
+            >
+              <Ionicons name="chatbubbles-outline" size={20} color={SLATE_NAVY} />
+              {consoleData.inboxCount > 0 && (
+                <View style={styles.barBadge}>
+                  <Text style={styles.barBadgeText}>
+                    {consoleData.inboxCount > 9 ? '9+' : consoleData.inboxCount}
+                  </Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
 
         <ScrollView
           contentContainerStyle={styles.scroll}
@@ -551,18 +617,16 @@ export default function LandingScreen({ navigation }: any) {
         >
           {/* ─── 1. INSTITUTIONAL COMMAND MASTHEAD & FINANCIAL LEDGER ─── */}
           <View style={styles.commandCard}>
-            {/* Top District / Entity Bar */}
             <View style={styles.mastheadTop}>
               <View style={styles.hubPill}>
                 <View style={styles.liveDot} />
                 <Text style={styles.hubPillText} numberOfLines={1}>
-                  {(user?.city ? `${user.city.toUpperCase()} DISTRICT` : 'DISTRICT MANDI NETWORK')}
+                  {user?.city ? `${user.city.toUpperCase()} DISTRICT` : 'DISTRICT MANDI NETWORK'}
                 </Text>
               </View>
               <Text style={styles.syncText}>Synced {syncedTimeText}</Text>
             </View>
 
-            {/* Entity Identity + Verified Trade Score */}
             <View style={styles.entityRow}>
               <View style={{ flex: 1, paddingRight: 10 }}>
                 <Text style={styles.deskTag}>{roleMeta.deskLabel}</Text>
@@ -585,7 +649,7 @@ export default function LandingScreen({ navigation }: any) {
                 <View style={styles.ratingInline}>
                   <Ionicons name="star" size={13} color="#FBBF24" />
                   <Text style={styles.ratingScore}>
-                    {avgRating > 0 ? avgRating.toFixed(1) : 'NEW'}
+                    {totalReviews > 0 ? avgRating.toFixed(1) : 'NEW'}
                   </Text>
                 </View>
                 <Text style={styles.ratingSub} numberOfLines={1}>
@@ -601,10 +665,9 @@ export default function LandingScreen({ navigation }: any) {
 
             <View style={styles.commandDivider} />
 
-            {/* Financial & Exposure Strip (Tabular Numbers) */}
             {loading && !consoleData.analytics ? (
               <View style={styles.commandLoader}>
-                <ActivityIndicator size="small" color="#10B981" />
+                <ActivityIndicator size="small" color="#34D399" />
                 <Text style={styles.commandLoaderText}>Loading ledger &amp; dispatch state…</Text>
               </View>
             ) : (
@@ -725,13 +788,13 @@ export default function LandingScreen({ navigation }: any) {
                   item.severity === 'danger'
                     ? '#DC2626'
                     : item.severity === 'warning'
-                      ? '#D97706'
+                      ? TERRACOTTA
                       : '#2563EB';
                 const tagBg =
                   item.severity === 'danger'
                     ? '#FEF2F2'
                     : item.severity === 'warning'
-                      ? '#FFFBEB'
+                      ? '#FFF7ED'
                       : '#EFF6FF';
                 return (
                   <TouchableOpacity
@@ -753,7 +816,7 @@ export default function LandingScreen({ navigation }: any) {
                     </View>
                     <View style={styles.triageCta}>
                       <Text style={styles.triageCtaText}>{item.cta}</Text>
-                      <Ionicons name="chevron-forward" size={14} color="#0F172A" />
+                      <Ionicons name="chevron-forward" size={14} color={SLATE_NAVY} />
                     </View>
                   </TouchableOpacity>
                 );
@@ -881,7 +944,7 @@ export default function LandingScreen({ navigation }: any) {
                           <Text
                             style={[
                               styles.tickerDelta,
-                              { color: isExpensive ? '#DC2626' : '#059669' },
+                              { color: isExpensive ? '#DC2626' : BRAND_GREEN },
                             ]}
                             numberOfLines={1}
                           >
@@ -990,9 +1053,63 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#F3F5F8' },
   scroll: { padding: 14, paddingBottom: 42 },
 
+  // ── Seamless Branded Top Bar (blends cleanly with white-bg logo PNG) ──
+  topBrandBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+  },
+  barIconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    justifyContent: 'center',
+    alignItems: 'center',
+    position: 'relative',
+  },
+  barLogoFrame: {
+    width: 128,
+    height: 70,
+    justifyContent: 'center',
+    alignItems: 'center',
+    overflow: 'hidden',
+  },
+  barLogoImage: {
+    width: 128,
+    height: 128,
+  },
+  barRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  barBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 9,
+    backgroundColor: TERRACOTTA,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 4,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
+  barBadgeText: { color: '#FFFFFF', fontSize: 9, fontWeight: '800' },
+
   // ── 1. Executive Command Card ──
   commandCard: {
-    backgroundColor: '#0F172A',
+    backgroundColor: SLATE_NAVY,
     borderRadius: 16,
     padding: 16,
     marginBottom: 18,
@@ -1127,7 +1244,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.8,
   },
   sectionCount: { fontSize: 11, fontWeight: '700', color: '#64748B' },
-  sectionLink: { fontSize: 12, fontWeight: '800', color: '#059669' },
+  sectionLink: { fontSize: 12, fontWeight: '800', color: BRAND_GREEN },
 
   // ── 2. Priority Triage Queue ──
   triageCard: {
@@ -1149,7 +1266,7 @@ const styles = StyleSheet.create({
     marginBottom: 5,
   },
   triageTagText: { fontSize: 9, fontWeight: '800', letterSpacing: 0.5 },
-  triageTitle: { fontSize: 14, fontWeight: '800', color: '#0F172A' },
+  triageTitle: { fontSize: 14, fontWeight: '800', color: SLATE_NAVY },
   triageMeta: { fontSize: 12, color: '#64748B', marginTop: 2, lineHeight: 16 },
   triageCta: {
     flexDirection: 'row',
@@ -1160,7 +1277,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     gap: 2,
   },
-  triageCtaText: { fontSize: 12, fontWeight: '800', color: '#0F172A' },
+  triageCtaText: { fontSize: 12, fontWeight: '800', color: SLATE_NAVY },
 
   // ── 3. Enterprise Operations Dock ──
   moduleGrid: {
@@ -1200,9 +1317,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
   },
   moduleCountBadgeUrgent: { backgroundColor: '#DC2626' },
-  moduleCountText: { fontSize: 11, fontWeight: '800', color: '#0F172A' },
+  moduleCountText: { fontSize: 11, fontWeight: '800', color: SLATE_NAVY },
   moduleCountTextUrgent: { color: '#FFFFFF' },
-  moduleLabel: { fontSize: 14, fontWeight: '800', color: '#0F172A' },
+  moduleLabel: { fontSize: 14, fontWeight: '800', color: SLATE_NAVY },
   moduleSub: { fontSize: 11, fontWeight: '500', color: '#64748B', marginTop: 2 },
 
   // ── 4. Live District Mandi Board ──
@@ -1231,13 +1348,13 @@ const styles = StyleSheet.create({
     paddingVertical: 1,
     borderRadius: 4,
   },
-  gradeTagText: { fontSize: 9, fontWeight: '800', color: '#047857' },
-  tickerName: { fontSize: 14, fontWeight: '800', color: '#0F172A', marginBottom: 4 },
+  gradeTagText: { fontSize: 9, fontWeight: '800', color: BRAND_GREEN },
+  tickerName: { fontSize: 14, fontWeight: '800', color: SLATE_NAVY, marginBottom: 4 },
   tickerPriceRow: { flexDirection: 'row', alignItems: 'baseline', marginBottom: 8 },
   tickerPrice: {
     fontSize: 18,
     fontWeight: '900',
-    color: '#0F172A',
+    color: SLATE_NAVY,
     fontVariant: ['tabular-nums'],
   },
   tickerUnit: { fontSize: 11, fontWeight: '600', color: '#64748B', marginLeft: 2 },
@@ -1268,12 +1385,12 @@ const styles = StyleSheet.create({
     padding: 13,
   },
   opRowBorder: { borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
-  opTitle: { fontSize: 13, fontWeight: '800', color: '#0F172A' },
+  opTitle: { fontSize: 13, fontWeight: '800', color: SLATE_NAVY },
   opSub: { fontSize: 11, color: '#64748B', marginTop: 2, fontWeight: '500' },
   opAmount: {
     fontSize: 13,
     fontWeight: '800',
-    color: '#0F172A',
+    color: SLATE_NAVY,
     fontVariant: ['tabular-nums'],
     marginBottom: 4,
   },

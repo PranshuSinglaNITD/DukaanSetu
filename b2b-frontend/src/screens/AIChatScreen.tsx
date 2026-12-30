@@ -509,7 +509,7 @@ export default function ChatScreen({ navigation }: any) {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      <StatusBar barStyle="light-content" backgroundColor="#0F172A" />
+      <StatusBar barStyle="light-content" />
 
       {/* ── Institutional Navy Masthead ── */}
       <View style={styles.header}>
@@ -558,7 +558,7 @@ export default function ChatScreen({ navigation }: any) {
             />
           )}
           contentContainerStyle={styles.listContent}
-          ListFooterComponent={isLoading ? <TypingIndicator /> : null}
+          ListFooterComponent={<TypingIndicator />}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         />

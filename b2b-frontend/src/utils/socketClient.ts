@@ -1,42 +1,84 @@
-import { io, Socket } from 'socket.io-client';
-import * as SecureStore from 'expo-secure-store'; 
+import io, { Socket } from 'socket.io-client';
+import * as SecureStore from 'expo-secure-store';
+import apiClient from '../api/client';
 
-const SOCKET_URL = 'https://dukaansetu-tvey.onrender.com'; 
+const getSocketUrl = (): string => {
+  const base = apiClient.defaults.baseURL || '';
+  return base.replace(/\/api\/?$/, '');
+};
 
-class SocketClient {
+class SocketClientService {
   private socket: Socket | null = null;
+  private connectingPromise: Promise<Socket | null> | null = null;
 
-  public async connect(): Promise<void> {
-    if (this.socket) return; 
-    const token = await SecureStore.getItemAsync('userToken');
-    
-    if (!token) {
-      console.warn("Socket blocked: No auth token found in SecureStore.");
-      return; 
+  async connect(): Promise<Socket | null> {
+    if (this.socket?.connected) {
+      return this.socket;
     }
-    
-    this.socket = io(SOCKET_URL, {
-      auth: { token },
-      transports: ['websocket'] 
-    });
 
-    this.socket.on('connect', () => console.log('Socket Connected!'));
-    this.socket.on('disconnect', () => console.log('Socket Disconnected'));
-    this.socket.on('connect_error', (err: Error) => {
-      console.error('Socket Connection Error:', err.message);
-    });
+    if (this.connectingPromise) {
+      return this.connectingPromise;
+    }
+
+    this.connectingPromise = (async () => {
+      const socketUrl = getSocketUrl();
+      if (!socketUrl) {
+        console.warn('SocketClient: apiClient.defaults.baseURL is empty.');
+        return null;
+      }
+
+      const token = await SecureStore.getItemAsync('userToken');
+
+      if (!this.socket) {
+        this.socket = io(socketUrl, {
+          // Allow polling fallback so tunnels/proxies/Windows Firewall don't hard-fail WS upgrades
+          transports: ['polling', 'websocket'],
+          auth: { token },
+          reconnection: true,
+          reconnectionAttempts: 10,
+          reconnectionDelay: 2000,
+          timeout: 10000,
+        });
+
+        this.socket.on('connect', () => {
+          console.log('Socket connected:', this.socket?.id, '→', socketUrl);
+        });
+
+        this.socket.on('connect_error', (err: any) => {
+          console.warn(
+            `Socket Connection Error (${socketUrl}):`,
+            err?.message || err
+          );
+        });
+      } else {
+        this.socket.auth = { token };
+        if (!this.socket.connected) {
+          this.socket.connect();
+        }
+      }
+
+      return this.socket;
+    })();
+
+    try {
+      return await this.connectingPromise;
+    } finally {
+      this.connectingPromise = null;
+    }
   }
 
-  public getSocket(): Socket | null {
+  getSocket(): Socket | null {
     return this.socket;
   }
 
-  public disconnect(): void {
+  disconnect(): void {
     if (this.socket) {
+      this.socket.removeAllListeners();
       this.socket.disconnect();
       this.socket = null;
     }
   }
 }
 
-export default new SocketClient();
+const SocketClient = new SocketClientService();
+export default SocketClient;

@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useState } from 'react';
+import React, { useContext, useEffect, useState, useMemo } from 'react';
 import {
   View,
   Text,
@@ -9,27 +9,31 @@ import {
   Dimensions,
   Platform,
   StatusBar,
+  Alert,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AuthContext } from '../context/AuthContext';
+import apiClient from '../api/client';
 
 const { width } = Dimensions.get('window');
-
-// ─── Menu Config & RBAC (Role-Based Access Control) ──────────────────────────
+// Matches `-width * 0.75` slideAnim in LandingScreen & MarketplaceScreen
+const DRAWER_WIDTH = width * 0.75;
 
 type Role = 'FARMER' | 'WHOLESALER' | 'RETAILER';
 
+type BadgeKey = 'salesAction' | 'inboundActive' | 'inboxCount';
+
 type MenuItem = {
   label: string;
-  route?: string;
+  route: string;
+  params?: (userId?: string) => Record<string, any> | undefined;
   icon: string;
   lib: 'ion' | 'mci';
-  badge?: string | number;
   accent?: boolean;
-  roles?: Role[]; // 🚨 NEW: Determines which roles can see this item
+  badgeKey?: BadgeKey;
+  roles?: Role[];
 };
 
 type MenuSection = {
@@ -37,99 +41,152 @@ type MenuSection = {
   items: MenuItem[];
 };
 
+// Route names preserved from your existing Navigator
 const MASTER_MENU: MenuSection[] = [
   {
-    title: 'MAIN',
+    title: 'COMMAND & MARKET',
     items: [
-      { label: 'Dashboard',    route: 'Landing',     icon: 'view-dashboard-outline', lib: 'mci' }, // Universal
-      { label: 'Live Mandi',   route: 'Marketplace', icon: 'storefront-outline',     lib: 'mci' }, // Universal
-      { label: 'MandiBrain',   route: 'Chat',        icon: 'chat-processing',        lib: 'mci' }, // Universal
-      { label: 'Analytics',    route: 'Analytics',   icon: 'chart-line',             lib: 'mci', roles: ['WHOLESALER', 'RETAILER'] },
-      { label: 'Quality Check',route: 'Quality',     icon: 'check-decagram-outline', lib: 'mci', roles: ['RETAILER'] },
+      { label: 'Trading Desk', route: 'Landing', icon: 'view-dashboard-outline', lib: 'mci' },
+      { label: 'District Mandi', route: 'Marketplace', icon: 'storefront-outline', lib: 'mci' },
+      { label: 'MandiBrain AI', route: 'Chat', icon: 'robot-outline', lib: 'mci' },
+      { label: 'Mandi Pulse', route: 'MandiPulse', icon: 'pulse', lib: 'mci' },
+      { label: 'P&L & Analytics', route: 'Analytics', icon: 'chart-box-outline', lib: 'mci' },
     ],
   },
   {
-    title: 'LISTINGS',
+    title: 'OPERATIONS & LOGISTICS',
     items: [
-      { label: 'Suggestions',   route: 'MandiPulse',  icon: 'lightbulb-on-outline',   lib: 'mci' }, // Universal
-      { label: 'Add Product',   route: 'AddProduct',  icon: 'basket-plus-outline',    lib: 'mci', accent: true, roles: ['FARMER', 'WHOLESALER','RETAILER'] },
-      { label: 'List Property', route: 'AddProperty', icon: 'home-plus-outline',      lib: 'mci', accent: true, roles: ['WHOLESALER','FARMER','RETAILER'] },
-      { label: 'My Inventory',  route: 'Inventory',   icon: 'warehouse',              lib: 'mci', badge: 3,     roles: ['FARMER', 'WHOLESALER'] },
-      { label: 'My KhataBook',  route: 'Khata',       icon: 'book-open-page-variant-outline', lib: 'mci',       roles: ['FARMER', 'WHOLESALER'] },
+      {
+        label: 'Enlist Commodity',
+        route: 'AddProduct',
+        icon: 'basket-plus-outline',
+        lib: 'mci',
+        accent: true,
+        roles: ['FARMER', 'WHOLESALER'],
+      },
+      {
+        label: 'Sales & Dispatches',
+        route: 'SellerSales',
+        icon: 'truck-delivery-outline',
+        lib: 'mci',
+        badgeKey: 'salesAction',
+        roles: ['FARMER', 'WHOLESALER'],
+      },
+      {
+        label: 'Inbound Purchases',
+        route: 'BuyerOrders',
+        icon: 'package-variant-closed',
+        lib: 'mci',
+        badgeKey: 'inboundActive',
+        roles: ['WHOLESALER', 'RETAILER'],
+      },
+      {
+        label: 'Quality Check',
+        route: 'Quality',
+        icon: 'check-decagram-outline',
+        lib: 'mci',
+        roles: ['RETAILER'],
+      },
+      {
+        label: 'Shop Inventory',
+        route: 'Inventory',
+        icon: 'warehouse',
+        lib: 'mci',
+        roles: ['FARMER', 'WHOLESALER', 'RETAILER'],
+      },
+      {
+        label: 'List Godown / Shop',
+        route: 'AddProperty',
+        icon: 'office-building-plus-outline',
+        lib: 'mci',
+        roles: ['FARMER', 'WHOLESALER', 'RETAILER'],
+      },
     ],
   },
   {
-    title: 'ORDERS & SALES',
+    title: 'FINANCE & KHATA',
     items: [
-      { label: 'Pending Orders',      route: 'Orders',      icon: 'package-variant-closed', lib: 'mci', badge: 2 }, // Universal
-      { label: 'My Sales & Dispatch', route: 'SellerSales', icon: 'truck-delivery-outline',  lib: 'mci', roles: ['FARMER', 'WHOLESALER'] },
-      { label: 'Track Purchases',     route: 'BuyerOrders', icon: 'map-marker-path',         lib: 'mci', roles: ['WHOLESALER', 'RETAILER'] },
-      { label: 'Automatic Ledgers',   route: 'Ledger',      icon: 'file-document-outline',   lib: 'mci', roles: ['WHOLESALER', 'RETAILER'] },
+      {
+        label: 'Digital Khata',
+        route: 'Khata',
+        icon: 'book-open-page-variant-outline',
+        lib: 'mci',
+        roles: ['FARMER', 'WHOLESALER', 'RETAILER'],
+      },
+      {
+        label: 'Master Ledger & PDF',
+        route: 'Ledger',
+        icon: 'file-document-outline',
+        lib: 'mci',
+        roles: ['FARMER', 'WHOLESALER', 'RETAILER'],
+      },
     ],
   },
   {
-    title: 'ACCOUNT',
+    title: 'COMMUNICATIONS & ACCOUNT',
     items: [
-      { label: 'Negotiations Inbox', route: 'Negotiations', icon: 'message-text-outline', lib: 'mci', badge: 5 }, // Universal
-      { label: 'My Reviews', route: 'MyReviews', icon: 'star-outline', lib: 'mci', badge: 5 },
-      { label: 'My Inbox', route: 'InboxScreen', icon: 'star-outline', lib: 'mci', badge: 5 },
-      { label: 'Favourites',         route: 'Favourites',   icon: 'heart-outline',         lib: 'mci' }, // Universal
-      { label: 'Settings',           route: 'Settings',     icon: 'cog-outline',           lib: 'mci' }, // Universal
+      { label: 'Price Negotiations', route: 'Negotiations', icon: 'handshake-outline', lib: 'mci' },
+      {
+        label: 'Trade Inbox',
+        route: 'InboxScreen',
+        icon: 'chatbubbles-outline',
+        lib: 'ion',
+        badgeKey: 'inboxCount',
+      },
+      {
+        label: 'Ratings & Reviews',
+        route: 'MyReviews',
+        params: (userId) => (userId ? { targetUserId: userId } : undefined),
+        icon: 'star-outline',
+        lib: 'mci',
+      },
+      { label: 'Saved Spaces', route: 'Favourites', icon: 'heart-outline', lib: 'mci' },
+      { label: 'Settings', route: 'Settings', icon: 'cog-outline', lib: 'mci' },
     ],
   },
 ];
 
-// ─── Filter Logic ─────────────────────────────────────────────────────────────
-
-const getDynamicMenu = (userRole: Role): MenuSection[] => {
-  return MASTER_MENU.map(section => {
-    const filteredItems = section.items.filter(item => {
-      if (!item.roles) return true; // If no roles array is provided, it's public
-      return item.roles.includes(userRole);
-    });
-    return { ...section, items: filteredItems };
-  }).filter(section => section.items.length > 0); // Strip empty sections
+const normalizeRole = (raw?: string): Role => {
+  const upper = String(raw || '').toUpperCase();
+  if (upper === 'WHOLESALER' || upper === 'RETAILER' || upper === 'FARMER') {
+    return upper;
+  }
+  return 'FARMER';
 };
 
-
-// ─── Sub-components ───────────────────────────────────────────────────────────
+const getDynamicMenu = (userRole: Role): MenuSection[] =>
+  MASTER_MENU.map((section) => ({
+    ...section,
+    items: section.items.filter((item) => !item.roles || item.roles.includes(userRole)),
+  })).filter((section) => section.items.length > 0);
 
 const MenuRow = ({
   item,
   active,
+  badgeCount,
   onPress,
 }: {
   item: MenuItem;
   active: boolean;
+  badgeCount?: number;
   onPress: () => void;
 }) => {
-  const icon =
-    item.lib === 'mci' ? (
-      <MaterialCommunityIcons
-        name={item.icon as any}
-        size={21}
-        color={active ? '#059669' : item.accent ? '#059669' : '#64748b'}
-      />
-    ) : (
-      <Ionicons
-        name={item.icon as any}
-        size={21}
-        color={active ? '#059669' : item.accent ? '#059669' : '#64748b'}
-      />
-    );
+  const iconColor = active ? '#059669' : item.accent ? '#059669' : '#475569';
 
   return (
     <TouchableOpacity
       onPress={onPress}
-      activeOpacity={0.7}
+      activeOpacity={0.72}
       style={[styles.menuRow, active && styles.menuRowActive]}
     >
-      {/* Active bar */}
       {active && <View style={styles.activeBar} />}
 
-      {/* Icon wrapper */}
       <View style={[styles.menuIconWrap, active && styles.menuIconWrapActive]}>
-        {icon}
+        {item.lib === 'mci' ? (
+          <MaterialCommunityIcons name={item.icon as any} size={19} color={iconColor} />
+        ) : (
+          <Ionicons name={item.icon as any} size={19} color={iconColor} />
+        )}
       </View>
 
       <Text
@@ -138,21 +195,19 @@ const MenuRow = ({
           active && styles.menuRowTextActive,
           item.accent && !active && styles.menuRowTextAccent,
         ]}
+        numberOfLines={1}
       >
         {item.label}
       </Text>
 
-      {/* Badge */}
-      {item.badge !== undefined && (
-        <View style={styles.badge}>
-          <Text style={styles.badgeText}>{item.badge}</Text>
+      {badgeCount !== undefined && badgeCount > 0 && (
+        <View style={[styles.badge, item.badgeKey === 'salesAction' && styles.badgeUrgent]}>
+          <Text style={styles.badgeText}>{badgeCount > 99 ? '99+' : badgeCount}</Text>
         </View>
       )}
     </TouchableOpacity>
   );
 };
-
-// ─── Main Component ───────────────────────────────────────────────────────────
 
 export default function Sidebar({
   isSidebarOpen,
@@ -166,49 +221,132 @@ export default function Sidebar({
   logout: () => void;
 }) {
   const navigation = useNavigation<any>();
-  const route      = useRoute();
+  const route = useRoute();
   // @ts-ignore
-  const { user }   = useContext(AuthContext);
-  const insets     = useSafeAreaInsets();
+  const { user } = useContext(AuthContext);
+  const insets = useSafeAreaInsets();
 
-  // 🚨 Determine the user's role, fallback to FARMER to prevent crashes
-  const currentRole = (user?.role as Role) || 'FARMER';
-  
-  // 🚨 Generate the filtered menu
-  const dynamicMenu = getDynamicMenu(currentRole);
+  const currentRole = normalizeRole(user?.role);
+  const userId = user?.id || user?.userId;
+  const dynamicMenu = useMemo(() => getDynamicMenu(currentRole), [currentRole]);
 
-  // Defer unmount so the drawer is removed from the tree only AFTER the
-  // close animation finishes (300 ms).
   const [shouldRender, setShouldRender] = useState(isSidebarOpen);
+  const [liveCounts, setLiveCounts] = useState<Partial<Record<BadgeKey, number>>>({});
+
+  // Defer unmount until close animation finishes
   useEffect(() => {
     if (isSidebarOpen) {
       setShouldRender(true);
     } else {
-      const t = setTimeout(() => setShouldRender(false), 320);
+      const t = setTimeout(() => setShouldRender(false), 300);
       return () => clearTimeout(t);
     }
   }, [isSidebarOpen]);
 
-  const topPad =
-    Math.max(insets.top, Platform.OS === 'android' ? StatusBar.currentHeight ?? 0 : 0) + 16;
+  // Fetch real live badge counts only when drawer opens
+  useEffect(() => {
+    if (!isSidebarOpen || !userId) return;
+    let active = true;
 
-  const navigate = (routeName: string) => {
+    const loadLiveCounts = async () => {
+      const [salesRes, ordersRes, inboxRes] = await Promise.allSettled([
+        currentRole !== 'RETAILER'
+          ? apiClient.get('/shipments/my-sales')
+          : Promise.resolve({ data: { data: [] } }),
+        currentRole !== 'FARMER'
+          ? apiClient.get('/shipments/my-orders')
+          : Promise.resolve({ data: { data: [] } }),
+        apiClient.get('/chat/inbox', { params: { limit: '20' } }),
+      ]);
+
+      if (!active) return;
+
+      const sales =
+        salesRes.status === 'fulfilled' && Array.isArray(salesRes.value.data?.data)
+          ? salesRes.value.data.data
+          : [];
+      const orders =
+        ordersRes.status === 'fulfilled' && Array.isArray(ordersRes.value.data?.data)
+          ? ordersRes.value.data.data
+          : [];
+      const inbox =
+        inboxRes.status === 'fulfilled' && Array.isArray(inboxRes.value.data?.data)
+          ? inboxRes.value.data.data
+          : [];
+
+      const salesAction = sales.filter(
+        (s: any) =>
+          s.status === 'PENDING' ||
+          s.status === 'CREDIT_HOLD' ||
+          s.status === 'WEIGHBRIDGE_CHECK' ||
+          (s.adjustments || []).some((a: any) => a.status === 'PROPOSED')
+      ).length;
+
+      const inboundActive = orders.filter((o: any) =>
+        ['CREDIT_HOLD', 'IN_TRANSIT', 'WEIGHBRIDGE_CHECK'].includes(o.status)
+      ).length;
+
+      setLiveCounts({
+        salesAction,
+        inboundActive,
+        inboxCount: inbox.length,
+      });
+    };
+
+    loadLiveCounts();
+    return () => {
+      active = false;
+    };
+  }, [isSidebarOpen, userId, currentRole]);
+
+  const topPad =
+    Math.max(insets.top, Platform.OS === 'android' ? StatusBar.currentHeight ?? 0 : 0) + 14;
+
+  const navigate = (item: MenuItem) => {
     toggleSidebar();
-    navigation.navigate(routeName);
+    const params = item.params ? item.params(userId) : undefined;
+    if (params) {
+      navigation.navigate(item.route, params);
+    } else {
+      navigation.navigate(item.route);
+    }
   };
 
-  const initials = user?.name
-    ? user.name
-        .split(' ')
-        .slice(0, 2)
-        .map((w: string) => w[0])
-        .join('')
-        .toUpperCase()
-    : 'U';
+  const confirmLogout = () => {
+    Alert.alert('Sign Out', 'Log out of your DukaanSetu trade account on this device?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Sign Out',
+        style: 'destructive',
+        onPress: () => {
+          toggleSidebar();
+          logout();
+        },
+      },
+    ]);
+  };
+
+  const handleSupport = () => {
+    Alert.alert(
+      'DukaanSetu Trade Desk Support',
+      'For Khata reconciliation, weighbridge disputes, or account verification, reach out via your district mandi coordinator or Settings.'
+    );
+  };
+
+  const displayName = user?.businessName || user?.name || 'Trade Account';
+  const initials = displayName
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w: string) => w[0])
+    .join('')
+    .toUpperCase();
+
+  const avgRating = Number(user?.averageRating ?? 0);
+  const totalReviews = Number(user?.totalReviews ?? 0);
 
   return (
     <>
-      {/* Overlay */}
       {isSidebarOpen && (
         <TouchableOpacity
           style={styles.overlay}
@@ -217,239 +355,312 @@ export default function Sidebar({
         />
       )}
 
-      {/* Drawer */}
       {shouldRender && (
-      <Animated.View style={[styles.drawer, { transform: [{ translateX: slideAnim }] }]}>
+        <Animated.View style={[styles.drawer, { transform: [{ translateX: slideAnim }] }]}>
+          {/* ── Institutional Navy Masthead ── */}
+          <View style={[styles.drawerHeader, { paddingTop: topPad }]}>
+            <View style={styles.headerTopRow}>
+              <View style={styles.brandTag}>
+                <View style={styles.liveDot} />
+                <Text style={styles.brandTagText}>DUKAANSETU B2B</Text>
+              </View>
+              <TouchableOpacity style={styles.closeBtn} onPress={toggleSidebar}>
+                <Ionicons name="close" size={18} color="#94A3B8" />
+              </TouchableOpacity>
+            </View>
 
-        {/* ── Header ── */}
-        <LinearGradient
-          colors={['#052e16', '#065f46', '#0a7a57']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={[styles.drawerHeader, { paddingTop: topPad }]}
-        >
-          {/* Decorative blobs */}
-          <View style={styles.hBlob1} />
-          <View style={styles.hBlob2} />
+            <View style={styles.profileRow}>
+              <View style={styles.avatarBox}>
+                <Text style={styles.avatarText}>{initials || 'DS'}</Text>
+              </View>
 
-          {/* Avatar + info */}
-          <View style={styles.headerRow}>
-            <View style={styles.avatarRing}>
-              <View style={styles.avatarInner}>
-                <Text style={styles.avatarText}>{initials}</Text>
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={styles.headerName} numberOfLines={1}>
+                  {displayName}
+                </Text>
+                {user?.businessName && user?.name && user.businessName !== user.name ? (
+                  <Text style={styles.headerSub} numberOfLines={1}>
+                    {user.name}
+                  </Text>
+                ) : null}
+                <View style={styles.roleChip}>
+                  <Text style={styles.roleChipText}>{currentRole}</Text>
+                </View>
               </View>
             </View>
 
-            <View style={{ flex: 1, marginLeft: 14 }}>
-              <Text style={styles.headerName} numberOfLines={1}>
-                {user?.name ?? 'Shopkeeper'}
-              </Text>
-              <View style={styles.roleRow}>
-                <MaterialCommunityIcons name="store-check-outline" size={11} color="#fcd34d" />
-                <Text style={styles.headerRole}>{user?.role ?? 'Verified Seller'}</Text>
+            {/* Real Account Identity Strip (No Fabricated Revenue) */}
+            <View style={styles.metaStrip}>
+              <View style={styles.metaCol}>
+                <Text style={styles.metaLabel}>DISTRICT HUB</Text>
+                <Text style={styles.metaValue} numberOfLines={1}>
+                  {user?.city || 'Not Set'}
+                </Text>
               </View>
+              <View style={styles.metaSep} />
+              <TouchableOpacity
+                style={styles.metaCol}
+                onPress={() => {
+                  toggleSidebar();
+                  if (userId) navigation.navigate('MyReviews', { targetUserId: userId });
+                }}
+              >
+                <Text style={styles.metaLabel}>TRADE SCORE</Text>
+                <View style={styles.scoreRow}>
+                  <Ionicons name="star" size={12} color="#FBBF24" />
+                  <Text style={styles.metaValue}>
+                    {avgRating > 0 ? `${avgRating.toFixed(1)} (${totalReviews})` : 'New'}
+                  </Text>
+                </View>
+              </TouchableOpacity>
             </View>
+          </View>
 
-            {/* Close button */}
-            <TouchableOpacity style={styles.closeBtn} onPress={toggleSidebar}>
-              <Ionicons name="close" size={18} color="rgba(255,255,255,0.6)" />
+          {/* ── Role-Filtered Navigation ── */}
+          <ScrollView
+            style={styles.menuScroll}
+            contentContainerStyle={styles.menuContent}
+            showsVerticalScrollIndicator={false}
+          >
+            {dynamicMenu.map((section) => (
+              <View key={section.title}>
+                <Text style={styles.sectionLabel}>{section.title}</Text>
+                {section.items.map((item) => (
+                  <MenuRow
+                    key={item.label}
+                    item={item}
+                    active={route.name === item.route}
+                    badgeCount={item.badgeKey ? liveCounts[item.badgeKey] : undefined}
+                    onPress={() => navigate(item)}
+                  />
+                ))}
+              </View>
+            ))}
+            <View style={{ height: 16 }} />
+          </ScrollView>
+
+          {/* ── Footer ── */}
+          <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 10, 18) }]}>
+            <TouchableOpacity style={styles.helpRow} onPress={handleSupport}>
+              <Ionicons name="help-circle-outline" size={19} color="#64748B" />
+              <Text style={styles.helpText}>Trade Desk Support</Text>
+            </TouchableOpacity>
+
+            <View style={styles.footerDivider} />
+
+            <TouchableOpacity style={styles.logoutRow} onPress={confirmLogout}>
+              <View style={styles.logoutIconWrap}>
+                <Ionicons name="log-out-outline" size={18} color="#DC2626" />
+              </View>
+              <Text style={styles.logoutText}>Sign Out</Text>
+              <Ionicons
+                name="chevron-forward"
+                size={15}
+                color="#DC2626"
+                style={{ marginLeft: 'auto' }}
+              />
             </TouchableOpacity>
           </View>
-
-          {/* Quick stats */}
-          <View style={styles.headerStats}>
-            <View style={styles.hStat}>
-              <Text style={styles.hStatVal}>₹2.4L</Text>
-              <Text style={styles.hStatLbl}>Today</Text>
-            </View>
-            <View style={styles.hStatSep} />
-            <View style={styles.hStat}>
-              <Text style={styles.hStatVal}>18</Text>
-              <Text style={styles.hStatLbl}>Listings</Text>
-            </View>
-            <View style={styles.hStatSep} />
-            <View style={styles.hStat}>
-              <Text style={[styles.hStatVal, { color: '#fbbf24' }]}>5</Text>
-              <Text style={styles.hStatLbl}>Pending</Text>
-            </View>
-          </View>
-        </LinearGradient>
-
-        {/* ── Menu ── */}
-        <ScrollView
-          style={styles.menuScroll}
-          contentContainerStyle={styles.menuContent}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* 🚨 Maps through dynamicMenu instead of MENU */}
-          {dynamicMenu.map((section) => (
-            <View key={section.title}>
-              <Text style={styles.sectionLabel}>{section.title}</Text>
-              {section.items.map((item) => (
-                <MenuRow
-                  key={item.label}
-                  item={item}
-                  active={route.name === item.route}
-                  onPress={() => item.route ? navigate(item.route) : undefined}
-                />
-              ))}
-            </View>
-          ))}
-          <View style={{ height: 20 }} />
-        </ScrollView>
-
-        {/* ── Footer ── */}
-        <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 10, 20) }]}>
-          {/* Help row */}
-          <TouchableOpacity style={styles.helpRow}>
-            <MaterialCommunityIcons name="help-circle-outline" size={20} color="#94a3b8" />
-            <Text style={styles.helpText}>Help & Support</Text>
-          </TouchableOpacity>
-
-          <View style={styles.footerDivider} />
-
-          {/* Logout */}
-          <TouchableOpacity style={styles.logoutRow} onPress={logout}>
-            <View style={styles.logoutIconWrap}>
-              <Ionicons name="log-out-outline" size={20} color="#ef4444" />
-            </View>
-            <Text style={styles.logoutText}>Logout</Text>
-            <Ionicons name="chevron-forward" size={16} color="#ef4444" style={{ marginLeft: 'auto' }} />
-          </TouchableOpacity>
-        </View>
-
-      </Animated.View>
+        </Animated.View>
       )}
-
     </>
   );
 }
 
-// ─── Styles ───────────────────────────────────────────────────────────────────
-
 const styles = StyleSheet.create({
   overlay: {
-    position: 'absolute', top: 0, bottom: 0, left: 0, right: 0,
-    backgroundColor: 'rgba(0,0,0,0.45)', zIndex: 10,
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    zIndex: 10,
   },
   drawer: {
-    position: 'absolute', top: 0, bottom: 0, left: 0,
-    width: width * 0.78, backgroundColor: '#f8f7f4',
-    zIndex: 20, elevation: 20,
-    shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 20,
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: DRAWER_WIDTH,
+    backgroundColor: '#F3F5F8',
+    zIndex: 20,
+    elevation: 20,
+    shadowColor: '#000',
+    shadowOpacity: 0.25,
+    shadowRadius: 18,
     shadowOffset: { width: 6, height: 0 },
   },
 
-  // ── Header ──────────────────────────────────────────────────────────────
+  // ── Header ──
   drawerHeader: {
-    paddingHorizontal: 20, paddingBottom: 20, overflow: 'hidden',
+    backgroundColor: '#0F172A',
+    paddingHorizontal: 16,
+    paddingBottom: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1E293B',
   },
-  hBlob1: {
-    position: 'absolute', right: -30, top: -30,
-    width: 120, height: 120, borderRadius: 60,
-    backgroundColor: 'rgba(245,158,11,0.1)',
+  headerTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 14,
   },
-  hBlob2: {
-    position: 'absolute', left: -10, bottom: -20,
-    width: 80, height: 80, borderRadius: 40,
-    backgroundColor: 'rgba(16,185,129,0.1)',
+  brandTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#1E293B',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
   },
-
-  headerRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 18 },
-
-  avatarRing: {
-    width: 52, height: 52, borderRadius: 26,
-    borderWidth: 2, borderColor: 'rgba(251,191,36,0.45)',
-    justifyContent: 'center', alignItems: 'center',
-  },
-  avatarInner: {
-    width: 44, height: 44, borderRadius: 22,
-    backgroundColor: 'rgba(245,158,11,0.2)',
-    justifyContent: 'center', alignItems: 'center',
-  },
-  avatarText: { color: '#fbbf24', fontSize: 17, fontWeight: '800' },
-
-  headerName: { color: '#fff', fontSize: 16, fontWeight: '800', letterSpacing: -0.2, marginBottom: 5 },
-  roleRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  headerRole: { color: '#fcd34d', fontSize: 10, fontWeight: '700', letterSpacing: 0.5 },
-
+  liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#10B981' },
+  brandTagText: { color: '#E2E8F0', fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
   closeBtn: {
-    width: 30, height: 30, borderRadius: 15,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    justifyContent: 'center', alignItems: 'center',
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    backgroundColor: '#1E293B',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 
-  headerStats: {
-    flexDirection: 'row', alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.18)',
-    borderRadius: 14, padding: 12,
+  profileRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 14 },
+  avatarBox: {
+    width: 46,
+    height: 46,
+    borderRadius: 12,
+    backgroundColor: '#1E293B',
+    borderWidth: 1,
+    borderColor: '#334155',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  hStat: { flex: 1, alignItems: 'center' },
-  hStatVal: { color: '#fff', fontSize: 16, fontWeight: '800', letterSpacing: -0.3 },
-  hStatLbl: { color: '#a7f3d0', fontSize: 9, fontWeight: '500', marginTop: 3 },
-  hStatSep: { width: 1, height: 26, backgroundColor: 'rgba(255,255,255,0.12)' },
+  avatarText: { color: '#34D399', fontSize: 16, fontWeight: '800' },
+  headerName: { color: '#FFFFFF', fontSize: 15, fontWeight: '800', letterSpacing: -0.2 },
+  headerSub: { color: '#94A3B8', fontSize: 11, fontWeight: '500', marginTop: 1 },
+  roleChip: {
+    alignSelf: 'flex-start',
+    marginTop: 5,
+    backgroundColor: 'rgba(16, 185, 129, 0.15)',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  roleChipText: { color: '#6EE7B7', fontSize: 9, fontWeight: '800', letterSpacing: 0.6 },
 
-  // ── Menu ────────────────────────────────────────────────────────────────
+  metaStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1E293B',
+    borderRadius: 10,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  metaCol: { flex: 1 },
+  metaSep: { width: 1, height: 24, backgroundColor: '#334155', marginHorizontal: 10 },
+  metaLabel: { color: '#94A3B8', fontSize: 9, fontWeight: '800', letterSpacing: 0.5 },
+  metaValue: { color: '#FFFFFF', fontSize: 12, fontWeight: '700', marginTop: 2 },
+  scoreRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
+
+  // ── Menu ──
   menuScroll: { flex: 1 },
-  menuContent: { paddingTop: 10, paddingBottom: 8 },
-
+  menuContent: { paddingTop: 6, paddingBottom: 8 },
   sectionLabel: {
-    fontSize: 10, fontWeight: '800', color: '#94a3b8',
-    letterSpacing: 1.4, marginTop: 22, marginBottom: 4,
-    paddingHorizontal: 20,
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#64748B',
+    letterSpacing: 1,
+    marginTop: 16,
+    marginBottom: 5,
+    paddingHorizontal: 16,
   },
 
   menuRow: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingVertical: 11, paddingHorizontal: 20,
-    marginHorizontal: 10, borderRadius: 12,
-    marginBottom: 2, position: 'relative', overflow: 'hidden',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    marginHorizontal: 10,
+    borderRadius: 10,
+    marginBottom: 2,
+    position: 'relative',
   },
-  menuRowActive: { backgroundColor: '#ecfdf5' },
+  menuRowActive: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
   activeBar: {
-    position: 'absolute', left: 0, top: '20%', bottom: '20%',
-    width: 3, borderRadius: 2, backgroundColor: '#059669',
+    position: 'absolute',
+    left: 0,
+    top: '20%',
+    bottom: '20%',
+    width: 3,
+    borderRadius: 2,
+    backgroundColor: '#059669',
   },
   menuIconWrap: {
-    width: 36, height: 36, borderRadius: 10,
-    justifyContent: 'center', alignItems: 'center',
-    backgroundColor: '#f1f5f9', marginRight: 12,
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#E2E8F0',
+    marginRight: 10,
   },
-  menuIconWrapActive: { backgroundColor: '#d1fae5' },
+  menuIconWrapActive: { backgroundColor: '#ECFDF5' },
 
-  menuRowText: { fontSize: 14, color: '#475569', fontWeight: '600', flex: 1 },
-  menuRowTextActive: { color: '#065f46', fontWeight: '700' },
-  menuRowTextAccent: { color: '#059669' },
+  menuRowText: { fontSize: 13, color: '#334155', fontWeight: '600', flex: 1 },
+  menuRowTextActive: { color: '#0F172A', fontWeight: '800' },
+  menuRowTextAccent: { color: '#047857', fontWeight: '700' },
 
   badge: {
-    backgroundColor: '#059669', minWidth: 20, height: 20,
-    borderRadius: 10, justifyContent: 'center', alignItems: 'center',
-    paddingHorizontal: 5,
+    backgroundColor: '#0F172A',
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 6,
   },
-  badgeText: { color: '#fff', fontSize: 10, fontWeight: '800' },
+  badgeUrgent: { backgroundColor: '#DC2626' },
+  badgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800' },
 
-  // ── Footer ──────────────────────────────────────────────────────────────
+  // ── Footer ──
   footer: {
-    backgroundColor: '#fff',
-    borderTopWidth: 1, borderTopColor: '#f1f5f9',
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
     paddingTop: 6,
   },
-  footerDivider: { height: 1, backgroundColor: '#f1f5f9', marginHorizontal: 20, marginVertical: 4 },
-
+  footerDivider: { height: 1, backgroundColor: '#F1F5F9', marginHorizontal: 16, marginVertical: 4 },
   helpRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    paddingVertical: 12, paddingHorizontal: 24,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 18,
   },
-  helpText: { fontSize: 14, color: '#94a3b8', fontWeight: '500' },
+  helpText: { fontSize: 13, color: '#64748B', fontWeight: '600' },
 
   logoutRow: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingVertical: 13, paddingHorizontal: 20, gap: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    gap: 10,
   },
   logoutIconWrap: {
-    width: 36, height: 36, borderRadius: 10,
-    backgroundColor: '#fef2f2',
-    justifyContent: 'center', alignItems: 'center',
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: '#FEF2F2',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  logoutText: { fontSize: 14, color: '#ef4444', fontWeight: '700' },
+  logoutText: { fontSize: 13, color: '#DC2626', fontWeight: '700' },
 });

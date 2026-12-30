@@ -1,9 +1,56 @@
-export const getTrustDesignation = (rating,totalReviews) => {
-  if (totalReviews < 5) return { title: "New Seller", color: "#94a3b8", bg: "#f1f5f9" };
-  
-  if (rating >= 4.8) return { title: "Super Trustable", color: "#059669", bg: "#d1fae5" };
-  if (rating >= 4.0) return { title: "Reliable Partner", color: "#0284c7", bg: "#e0f2fe" };
-  if (rating >= 3.0) return { title: "Average Rating", color: "#d97706", bg: "#fef3c7" };
-  
-  return { title: "Proceed with Caution", color: "#dc2626", bg: "#fee2e2" };
+export const getTrustDesignation = (rawRating, rawTotalReviews) => {
+  const rating = Number(rawRating) || 0;
+  const totalReviews = Number(rawTotalReviews) || 0;
+
+  if (totalReviews === 0) {
+    return {
+      title: 'New Account',
+      tier: 'NEW',
+      color: '#475569',
+      bg: '#F1F5F9',
+    };
+  }
+
+  if (totalReviews < 5) {
+    return {
+      title: 'Emerging Trader',
+      tier: 'EMERGING',
+      color: '#0369A1',
+      bg: '#E0F2FE',
+    };
+  }
+
+  if (rating >= 4.7) {
+    return {
+      title: 'Premier Verified',
+      tier: 'PREMIER',
+      color: '#047857',
+      bg: '#DCFCE7',
+    };
+  }
+
+  if (rating >= 4.0) {
+    return {
+      title: 'Reliable Partner',
+      tier: 'RELIABLE',
+      color: '#0284C7',
+      bg: '#E0F2FE',
+    };
+  }
+
+  if (rating >= 3.0) {
+    return {
+      title: 'Standard Standing',
+      tier: 'STANDARD',
+      color: '#B45309',
+      bg: '#FEF3C7',
+    };
+  }
+
+  return {
+    title: 'High Trade Risk',
+    tier: 'CAUTION',
+    color: '#B91C1C',
+    bg: '#FEE2E2',
+  };
 };

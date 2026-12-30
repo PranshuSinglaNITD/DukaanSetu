@@ -1,129 +1,167 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
   previewFeatures = ["postgresqlExtensions"]
 }
 
 datasource db {
-  provider = "postgresql"
-  extensions=[vector]
+  provider   = "postgresql"
+  extensions = [vector]
 }
 
 // ─── ENUMS ─────────────────────────────────────────────────────────────
+
 enum PaymentStatus {
   PAID
   PARTIAL
   UNPAID
 }
 
+enum MessageType {
+  TEXT
+  IMAGE    // For sharing photos of the inventory or transport
+  DOCUMENT // For sharing quality certificates or invoices
+  SYSTEM   // For automated alerts (e.g., "Wholesaler sent a new offer")
+}
+
+enum InvoiceStatus {
+  PROVISIONAL
+  OPEN
+  PARTIALLY_PAID
+  PAID
+  DISPUTED
+  VOID
+}
+
+enum LedgerEntryType {
+  DEBIT_INVOICE
+  CREDIT_MANUAL_PAYMENT
+  CREDIT_ADJUSTMENT
+  REVERSAL
+}
+
+enum AdjustmentReason {
+  SHORT_WEIGHT
+  MOISTURE_VARIANCE
+  TORN_SACKS
+  GRADE_MISMATCH
+}
+
+enum AdjustmentStatus {
+  PROPOSED
+  APPROVED
+  REJECTED
+}
+
 // ─── MODELS ────────────────────────────────────────────────────────────
 
 model User {
-  id                String          @id @default(uuid())
-  name              String
-  phone             String          @unique
-  password          String
-  role              String          @default("RETAILER")
-  city              String 
-  
-  profilePic        String?  
-  businessName      String?  
-  businessType      String?  
-  address           String?  
-  pushToken         String?  
-  
-  status       String        @default("ACTIVE")
-  properties        Property[]      @relation("UserProperties") 
-  favoriteProperties Property[]     @relation("UserFavorites") 
-  products          Product[]       @relation("UserProducts")
-  buyerNegotiations Negotiation[]   @relation("BuyerNegotiations")
-  sellerNegotiations Negotiation[]  @relation("SellerNegotiations")
-  offersSent        Offer[]         @relation("UserOffers")
-  buyerShipments    Shipment[]      @relation("BuyerShipments")
-  sellerShipments   Shipment[]      @relation("SellerShipments")
-  
-  inventories       Inventory[]
-  notifications     Notification[]
-  purchases         Purchase[] @relation("BuyerPurchases")
-  sellerPurchases   Purchase[] @relation("SellerPurchases")
-  // 🚨 NEW: Payment Links for Khata System
-  paymentsMade      Payment[]       @relation("PaymentsMade")
-  paymentsReceived  Payment[]       @relation("PaymentsReceived")
-  buyerDemands      BuyerDemand[]   @relation("BuyerDemands")
+  id           String  @id @default(uuid())
+  name         String
+  phone        String  @unique
+  password     String
+  role         String  @default("RETAILER")
+  city         String
+  profilePic   String?
+  businessName String?
+  businessType String?
+  address      String?
+  pushToken    String?
+  status       String  @default("ACTIVE")
 
-  embedding   Unsupported("vector(768)")?
-  averageRating     Float           @default(0.0)
-  totalReviews      Int             @default(0)
+  properties         Property[]    @relation("UserProperties")
+  favoriteProperties Property[]    @relation("UserFavorites")
+  products           Product[]     @relation("UserProducts")
+  buyerNegotiations  Negotiation[] @relation("BuyerNegotiations")
+  sellerNegotiations Negotiation[] @relation("SellerNegotiations")
+  offersSent         Offer[]       @relation("UserOffers")
+  buyerShipments     Shipment[]    @relation("BuyerShipments")
+  sellerShipments    Shipment[]    @relation("SellerShipments")
 
-  buyerRooms     ChatRoom[]    @relation("BuyerRooms")
-  sellerRooms    ChatRoom[]    @relation("SellerRooms")
-  chatMessages   ChatMessage[]
+  inventories      Inventory[]
+  notifications    Notification[]
+  purchases        Purchase[]     @relation("BuyerPurchases")
+  sellerPurchases  Purchase[]     @relation("SellerPurchases")
+  paymentsMade     Payment[]      @relation("PaymentsMade")
+  paymentsReceived Payment[]      @relation("PaymentsReceived")
+  buyerDemands     BuyerDemand[]  @relation("BuyerDemands")
 
-  reviewsGiven      Review[]        @relation("ReviewsGiven")
-  reviewsReceived   Review[]        @relation("ReviewsReceived")
-  createdAt         DateTime        @default(now())
-  updatedAt         DateTime        @updatedAt
-}
+  // B2B Credit Ledger & Weighbridge Adjustments
+  wholesalerCreditAccounts CreditAccount[]      @relation("WholesalerCreditAccounts")
+  retailerCreditAccounts   CreditAccount[]      @relation("RetailerCreditAccounts")
+  creditOverridesApproved  CreditOverrideLog[]  @relation("CreditOverridesApproved")
+  ledgerEntriesRecorded    LedgerEntry[]        @relation("LedgerEntriesRecorded")
+  deliveryAdjustments      DeliveryAdjustment[] @relation("DeliveryAdjustmentsCreated")
 
-enum MessageType {
-  TEXT
-  IMAGE     // For sharing photos of the inventory or transport
-  DOCUMENT  // For sharing quality certificates or invoices
-  SYSTEM    // For automated alerts (e.g., "Wholesaler sent a new offer")
+  embedding     Unsupported("vector(768)")?
+  averageRating Float                       @default(0.0)
+  totalReviews  Int                         @default(0)
+
+  buyerRooms   ChatRoom[]    @relation("BuyerRooms")
+  sellerRooms  ChatRoom[]    @relation("SellerRooms")
+  chatMessages ChatMessage[]
+
+  reviewsGiven    Review[] @relation("ReviewsGiven")
+  reviewsReceived Review[] @relation("ReviewsReceived")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 model ChatRoom {
-  id          String        @id @default(uuid())
-  productId   String?       
-  product     Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
-  
-  buyerId     String
-  buyer       User          @relation("BuyerRooms", fields: [buyerId], references: [id])
-  
-  sellerId    String
-  seller      User          @relation("SellerRooms", fields: [sellerId], references: [id])
-  
-  messages    ChatMessage[]
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
+  id        String   @id @default(uuid())
+  productId String?
+  product   Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
 
-  @@unique([buyerId, sellerId, productId]) 
+  buyerId String
+  buyer   User   @relation("BuyerRooms", fields: [buyerId], references: [id])
+
+  sellerId String
+  seller   User   @relation("SellerRooms", fields: [sellerId], references: [id])
+
+  messages  ChatMessage[]
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@unique([buyerId, sellerId, productId])
 }
 
 model ChatMessage {
-  id          String      @id @default(uuid())
-  roomId      String
-  room        ChatRoom    @relation(fields: [roomId], references: [id], onDelete: Cascade)
-  
+  id     String   @id @default(uuid())
+  roomId String
+  room   ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
   // Optional: System messages won't have a senderId
-  senderId    String?     
-  sender      User?       @relation(fields: [senderId], references: [id], onDelete: SetNull)
-  
-  type        MessageType @default(TEXT)
-  text        String      // Holds standard text, a file URL, or a system notification
-  
-  isRead      Boolean     @default(false)
-  createdAt   DateTime    @default(now())
+  senderId String?
+  sender   User?   @relation(fields: [senderId], references: [id], onDelete: SetNull)
+
+  type MessageType @default(TEXT)
+  text String      // Holds standard text, a file URL, or a system notification
+
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([roomId, createdAt])
 }
 
 model Review {
-  id          String   @id @default(uuid())
-  rating      Int      // e.g., 1 to 5
-  feedback    String?  @db.Text
-  
-  reviewerId  String
-  reviewer    User     @relation("ReviewsGiven", fields: [reviewerId], references: [id])
-  
-  revieweeId  String
-  reply       String?  @db.Text
-  reviewee    User     @relation("ReviewsReceived", fields: [revieweeId], references: [id])
-  
-  createdAt   DateTime @default(now())
+  id       String  @id @default(uuid())
+  rating   Int     // e.g., 1 to 5
+  feedback String? @db.Text
 
-  @@unique([reviewerId, revieweeId]) 
+  reviewerId String
+  reviewer   User   @relation("ReviewsGiven", fields: [reviewerId], references: [id])
+
+  revieweeId String
+  reply      String? @db.Text
+  reviewee   User    @relation("ReviewsReceived", fields: [revieweeId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@unique([reviewerId, revieweeId])
 }
 
 model Document {
-  id        String   @id @default(uuid())
+  id        String                      @id @default(uuid())
   text      String
   metadata  Json
   embedding Unsupported("vector(768)")
@@ -135,15 +173,15 @@ model Property {
   owner        User     @relation("UserProperties", fields: [ownerId], references: [id])
   title        String
   description  String?
-  propertyType String   
-  listingType  String   
-  price        Float    
-  deposit      Float?   
+  propertyType String
+  listingType  String
+  price        Float
+  deposit      Float?
   areaSqFt     Float
   address      String
   city         String
   state        String
-  images       String[] 
+  images       String[]
   status       String   @default("AVAILABLE")
   favoritedBy  User[]   @relation("UserFavorites")
   createdAt    DateTime @default(now())
@@ -151,39 +189,48 @@ model Property {
 }
 
 model Product {
-  id           String        @id @default(uuid())
-  sellerId     String
-  seller       User          @relation("UserProducts", fields: [sellerId], references: [id])
-  name         String
-  description  String?
-  category     String 
-  mandiName    String?
-  price        Float 
-  unit         String        @default("KG") 
-  stock        Float 
-  images       String[] 
-  isAvailable  Boolean       @default(true)
-  negotiations Negotiation[]
-  expiryDate   DateTime 
-  chatRooms      ChatRoom[]
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
-  shipment     Shipment[]
+  id              String        @id @default(uuid())
+  sellerId        String
+  seller          User          @relation("UserProducts", fields: [sellerId], references: [id])
+  name            String
+  description     String?
+  category        String
+  mandiName       String?
+  price           Float
+  unit            String        @default("KG")
+  aiQualityReport Json?
+  stock           Float
+  reservedStock   Float         @default(0)
+  images          String[]
+  isAvailable     Boolean       @default(true)
+  negotiations    Negotiation[]
+  expiryDate      DateTime
+  chatRooms       ChatRoom[]
+  shipment        Shipment[]
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([sellerId, isAvailable])
+  @@index([category, isAvailable])
 }
 
 model Negotiation {
-  id        String   @id @default(uuid())
+  id        String    @id @default(uuid())
   buyerId   String
   sellerId  String
-  productId String? 
-  status    String   @default("ACTIVE") 
-  buyer     User     @relation("BuyerNegotiations", fields: [buyerId], references: [id])
-  seller    User     @relation("SellerNegotiations", fields: [sellerId], references: [id])
-  product   Product? @relation(fields: [productId], references: [id])
-  offers    Offer[]  
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  productId String?
+  status    String    @default("ACTIVE")
+  buyer     User      @relation("BuyerNegotiations", fields: [buyerId], references: [id])
+  seller    User      @relation("SellerNegotiations", fields: [sellerId], references: [id])
+  product   Product?  @relation(fields: [productId], references: [id])
+  offers    Offer[]
   shipments Shipment?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([buyerId, status])
+  @@index([sellerId, status])
+  @@index([productId, status])
 }
 
 model Offer {
@@ -191,52 +238,59 @@ model Offer {
   negotiationId String
   senderId      String
   price         Float
+  quantity      Float?
   message       String?
   status        String      @default("PENDING")
   negotiation   Negotiation @relation(fields: [negotiationId], references: [id])
   sender        User        @relation("UserOffers", fields: [senderId], references: [id])
   createdAt     DateTime    @default(now())
+
+  @@index([negotiationId, createdAt])
 }
 
 model Inventory {
-  id         String   @id @default(uuid())
-  userId     String   
-  user       User     @relation(fields: [userId], references: [id]) 
-  name       String   
+  id         String    @id @default(uuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id])
+  name       String
   category   String
-  buyPrice   Float    
-  quantity   Int      
-  unit       String  
-  expiryDate DateTime? 
-  sales      Sale[]   
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-} 
+  buyPrice   Float
+  quantity   Int
+  unit       String
+  expiryDate DateTime?
+  sales      Sale[]
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([userId])
+}
 
 model Sale {
-  id            String        @id @default(uuid())
-  inventoryId   String
-  inventory     Inventory     @relation(fields: [inventoryId], references: [id])
-  sellPrice     Float    
-  quantity      Int      
-  profit        Float    
-  
-  // 🚨 NEW: Khata Credit System Fields
-  buyerName     String?       // Fallback for offline cash customers
+  id          String    @id @default(uuid())
+  inventoryId String
+  inventory   Inventory @relation(fields: [inventoryId], references: [id])
+  sellPrice   Float
+  quantity    Int
+  profit      Float
+
+  // Legacy shop-level Khata fields
+  buyerName     String? // Fallback for offline cash customers
   buyerPhone    String?
   paymentStatus PaymentStatus @default(PAID)
   amountPaid    Float         @default(0)
   amountDue     Float         @default(0)
   payments      Payment[]
 
-  soldAt        DateTime      @default(now())
+  soldAt DateTime @default(now())
+
+  @@index([inventoryId, soldAt])
 }
 
 model Shipment {
   id            String       @id @default(uuid())
   productId     String
   product       Product      @relation(fields: [productId], references: [id])
-  quantity      Float    
+  quantity      Float
   negotiationId String?      @unique
   negotiation   Negotiation? @relation(fields: [negotiationId], references: [id])
   buyerId       String
@@ -244,13 +298,27 @@ model Shipment {
   buyer         User         @relation("BuyerShipments", fields: [buyerId], references: [id])
   seller        User         @relation("SellerShipments", fields: [sellerId], references: [id])
   driverName    String?
-  driverPhone   String?  
+  driverPhone   String?
   vehicleNumber String?
-  transportCost Float        @default(0) 
-  status        String       @default("PENDING") 
+  transportCost Float        @default(0)
+  status        String       @default("PENDING")
   currentLat    Float?
   currentLng    Float?
   lastUpdated   DateTime     @default(now())
+
+  // Bridge from Negotiation -> Weighbridge -> B2B Khata Ledger
+  agreedPricePaise    Int?
+  dispatchedWeightKg  Float?
+  receivedWeightKg    Float?
+  weighbridgeSlipUrl  String?
+  qualityCertSnapshot Json?                // Freezes Product.aiQualityReport at dispatch time
+  creditHoldReason    String?
+  invoice             Invoice?
+  adjustments         DeliveryAdjustment[]
+  overrideLogs        CreditOverrideLog[]
+
+  @@index([sellerId, status])
+  @@index([buyerId, status])
 }
 
 model Notification {
@@ -259,75 +327,197 @@ model Notification {
   user      User     @relation(fields: [userId], references: [id])
   title     String
   message   String
-  type      String   @default("INFO") 
+  type      String   @default("INFO")
   isRead    Boolean  @default(false)
   createdAt DateTime @default(now())
+
+  @@index([userId, isRead, createdAt])
 }
 
 model Purchase {
-  id            String        @id @default(uuid())
-  
-  // 1. The Buyer (You)
-  userId        String
-  user          User          @relation("BuyerPurchases", fields: [userId], references: [id], onDelete: Cascade)
-  
-  // 2. The Seller (Supplier)
-  sellerId      String?
-  seller        User?         @relation("SellerPurchases", fields: [sellerId], references: [id])
+  id String @id @default(uuid())
 
-  name          String
-  quantity      Int
-  unit          String
-  buyPrice      Float
-  total         Float
+  // 1. The Buyer (You)
+  userId String
+  user   User   @relation("BuyerPurchases", fields: [userId], references: [id], onDelete: Cascade)
+
+  // 2. The Seller (Supplier)
+  sellerId String?
+  seller   User?   @relation("SellerPurchases", fields: [sellerId], references: [id])
+
+  name     String
+  quantity Int
+  unit     String
+  buyPrice Float
+  total    Float
 
   paymentStatus PaymentStatus @default(PAID)
   amountPaid    Float         @default(0)
   amountDue     Float         @default(0)
   payments      Payment[]
 
-  createdAt     DateTime      @default(now())
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
 }
+
 model Payment {
-  id          String    @id @default(uuid())
-  amount      Float
-  method      String    // e.g., "CASH", "UPI", "BANK_TRANSFER", "PLATFORM_CREDIT"
-  date        DateTime  @default(now())
+  id     String   @id @default(uuid())
+  amount Float
+  method String   // e.g., "CASH", "UPI", "BANK_TRANSFER", "PLATFORM_CREDIT"
+  date   DateTime @default(now())
 
   // 1. THE PERSON GIVING THE MONEY
-  buyerId     String
-  buyer       User      @relation("PaymentsMade", fields: [buyerId], references: [id])
+  buyerId String
+  buyer   User   @relation("PaymentsMade", fields: [buyerId], references: [id])
 
   // 2. THE PERSON RECEIVING THE MONEY
-  sellerId    String
-  seller      User      @relation("PaymentsReceived", fields: [sellerId], references: [id])
+  sellerId String
+  seller   User   @relation("PaymentsReceived", fields: [sellerId], references: [id])
 
   // 3. TRANSACTION LINKS (To know what they are paying for)
-  purchaseId  String?
-  purchase    Purchase? @relation(fields: [purchaseId], references: [id])
-  
-  saleId      String?
-  sale        Sale?     @relation(fields: [saleId], references: [id])
+  purchaseId String?
+  purchase   Purchase? @relation(fields: [purchaseId], references: [id])
+
+  saleId String?
+  sale   Sale?   @relation(fields: [saleId], references: [id])
+
+  @@index([buyerId, date])
+  @@index([sellerId, date])
 }
+
 model BuyerDemand {
-  id              String      @id @default(uuid())
-  buyerId         String
-  buyer                 User     @relation("BuyerDemands", fields: [buyerId], references: [id])
-  cropName        String      
-  isCustomCrop    Boolean     @default(false) 
-  
-  region          String
-  status          String      @default("ACTIVE") // ACTIVE or CLOSED
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
+  id           String   @id @default(uuid())
+  buyerId      String
+  buyer        User     @relation("BuyerDemands", fields: [buyerId], references: [id])
+  cropName     String
+  isCustomCrop Boolean  @default(false)
+  region       String
+  status       String   @default("ACTIVE") // ACTIVE or CLOSED
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 }
 
 model KnowledgeDocument {
-  id          String   @id @default(uuid())
-  title       String
-  content     String   @db.Text
-  roleTarget  String   
-  embedding   Unsupported("vector(768)") 
-  
-  createdAt   DateTime @default(now())
+  id         String                      @id @default(uuid())
+  title      String
+  content    String                      @db.Text
+  roleTarget String
+  embedding  Unsupported("vector(768)")
+  createdAt  DateTime                    @default(now())
+}
+
+// ─── B2B WORKING CAPITAL, CREDIT GATE & WEIGHBRIDGE MODELS ─────────────
+
+model CreditAccount {
+  id                 String @id @default(uuid())
+  wholesalerId       String
+  wholesaler         User   @relation("WholesalerCreditAccounts", fields: [wholesalerId], references: [id])
+  retailerId         String
+  retailer           User   @relation("RetailerCreditAccounts", fields: [retailerId], references: [id])
+
+  creditLimitPaise   Int     @default(0) // 0 = no automated cap until configured
+  creditTermDays     Int     @default(15)
+  maxOverdueDays     Int     @default(30)
+  autoHoldEnabled    Boolean @default(true)
+  cachedBalancePaise Int     @default(0) // Updated ONLY inside LedgerEntry transactions
+
+  invoices      Invoice[]
+  ledgerEntries LedgerEntry[]
+  overrideLogs  CreditOverrideLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([wholesalerId, retailerId])
+  @@index([wholesalerId])
+  @@index([retailerId])
+}
+
+model Invoice {
+  id              String        @id @default(uuid())
+  creditAccountId String
+  creditAccount   CreditAccount @relation(fields: [creditAccountId], references: [id])
+
+  shipmentId String?   @unique
+  shipment   Shipment? @relation(fields: [shipmentId], references: [id])
+
+  totalPaise Int
+  paidPaise  Int           @default(0)
+  dueDate    DateTime
+  status     InvoiceStatus @default(PROVISIONAL)
+
+  ledgerEntries LedgerEntry[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([creditAccountId, status, dueDate])
+}
+
+model LedgerEntry {
+  id              String        @id @default(uuid())
+  creditAccountId String
+  creditAccount   CreditAccount @relation(fields: [creditAccountId], references: [id])
+
+  invoiceId String?
+  invoice   Invoice? @relation(fields: [invoiceId], references: [id])
+
+  recordedById String
+  recordedBy   User   @relation("LedgerEntriesRecorded", fields: [recordedById], references: [id])
+
+  type           LedgerEntryType
+  amountPaise    Int
+  paymentMode    String?         // e.g., "CASH", "UPI_MANUAL", "CHEQUE", "NEFT"
+  referenceNo    String?         // Manual UTR / cheque number for auditability
+  idempotencyKey String          @unique
+  note           String?
+
+  createdAt DateTime @default(now())
+
+  @@index([creditAccountId, createdAt])
+  @@index([invoiceId])
+}
+
+model CreditOverrideLog {
+  id         String   @id @default(uuid())
+  shipmentId String
+  shipment   Shipment @relation(fields: [shipmentId], references: [id])
+
+  creditAccountId String
+  creditAccount   CreditAccount @relation(fields: [creditAccountId], references: [id])
+
+  approvedById String
+  approvedBy   User   @relation("CreditOverridesApproved", fields: [approvedById], references: [id])
+
+  reason                  String
+  exposureAtOverridePaise Int
+  overdueDaysAtOverride   Int
+
+  createdAt DateTime @default(now())
+
+  @@index([creditAccountId, createdAt])
+  @@index([shipmentId])
+}
+
+model DeliveryAdjustment {
+  id         String   @id @default(uuid())
+  shipmentId String
+  shipment   Shipment @relation(fields: [shipmentId], references: [id])
+
+  createdById String
+  createdBy   User   @relation("DeliveryAdjustmentsCreated", fields: [createdById], references: [id])
+
+  dispatchedWeightKg Float
+  receivedWeightKg   Float
+  deductionPaise     Int
+  reason             AdjustmentReason
+  evidenceUrl        String?          // Weighbridge slip or damaged sack photo
+  note               String?
+  status             AdjustmentStatus @default(PROPOSED)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([shipmentId, status])
 }

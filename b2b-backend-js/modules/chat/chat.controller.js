@@ -1,113 +1,221 @@
 import prisma from '../../utils/db.js';
+import { z } from 'zod';
+
+const initRoomSchema = z.object({
+  productId: z.string().uuid('Valid productId is required'),
+  sellerId: z.string().uuid('Valid sellerId is required').optional(),
+});
+
+const roomParamsSchema = z.object({
+  roomId: z.string().uuid('Valid roomId is required'),
+});
+
+const ROOM_INCLUDE = {
+  buyer: { select: { id: true, name: true, businessName: true, role: true } },
+  seller: { select: { id: true, name: true, businessName: true, role: true } },
+  product: { select: { id: true, name: true, price: true, unit: true, images: true } },
+};
 
 // ==========================================
-// 1. INITIALIZE OR FETCH CHAT ROOM
+// 1. INITIALIZE OR FETCH CHAT ROOM (Atomic & Server-Verified)
 // ==========================================
 export const initializeRoom = async (req, res) => {
   try {
-    const { sellerId, productId } = req.body;
+    const { productId, sellerId: requestedSellerId } = initRoomSchema.parse(req.body);
     const buyerId = req.user.userId;
 
-    // Prevent users from chatting with themselves
-    if (buyerId === sellerId) {
-      return res.status(400).json({ error: "You cannot initiate a chat with yourself." });
-    }
-
-    // Check if a chat room already exists for this exact product and user pair
-    let room = await prisma.chatRoom.findUnique({
-      where: {
-        buyerId_sellerId_productId: { 
-          buyerId, 
-          sellerId, 
-          productId 
-        }
+    // Derive seller from the actual Product record so clients cannot spoof sellerId
+    const product = await prisma.product.findUnique({
+      where: { id: productId },
+      select: {
+        id: true,
+        sellerId: true,
+        seller: { select: { role: true } },
       },
-      include: {
-        seller: { select: { name: true, businessName: true } },
-        product: { select: { name: true, price: true } }
-      }
     });
 
-    // If no room exists, create a fresh one
-    if (!room) {
-      room = await prisma.chatRoom.create({
-        data: { 
-          buyerId, 
-          sellerId, 
-          productId 
-        },
-        include: {
-          seller: { select: { name: true, businessName: true } },
-          product: { select: { name: true, price: true } }
-        }
-      });
+    if (!product) {
+      return res.status(404).json({ error: 'Product not found.' });
     }
 
-    res.status(200).json({ status: 'success', data: room });
+    if (requestedSellerId && requestedSellerId !== product.sellerId) {
+      return res.status(400).json({ error: 'Provided seller does not own this product.' });
+    }
+
+    const sellerId = product.sellerId;
+
+    if (buyerId === sellerId) {
+      return res.status(400).json({ error: 'You cannot initiate a chat with yourself.' });
+    }
+
+    let room;
+    try {
+      room = await prisma.chatRoom.upsert({
+        where: {
+          buyerId_sellerId_productId: {
+            buyerId,
+            sellerId,
+            productId,
+          },
+        },
+        update: {},
+        create: {
+          buyerId,
+          sellerId,
+          productId,
+        },
+        include: ROOM_INCLUDE,
+      });
+    } catch (err) {
+      // Safety net if two concurrent upserts collide on the composite unique index
+      if (err?.code === 'P2002') {
+        room = await prisma.chatRoom.findUnique({
+          where: {
+            buyerId_sellerId_productId: {
+              buyerId,
+              sellerId,
+              productId,
+            },
+          },
+          include: ROOM_INCLUDE,
+        });
+      } else {
+        throw err;
+      }
+    }
+
+    return res.status(200).json({ status: 'success', data: room });
   } catch (error) {
-    console.error("Room Initialization Error:", error);
-    res.status(500).json({ error: "Failed to initialize chat room." });
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ error: 'Invalid chat room request', details: error.issues });
+    }
+    console.error('Room Initialization Error:', error);
+    return res.status(500).json({ error: 'Failed to initialize chat room.' });
   }
 };
 
 // ==========================================
-// 2. FETCH CHAT HISTORY
+// 2. FETCH CHAT HISTORY (Membership-Guarded + Cursor Pagination)
 // ==========================================
 export const getRoomMessages = async (req, res) => {
   try {
-    const { roomId } = req.params;
+    const { roomId } = roomParamsSchema.parse(req.params);
+    const userId = req.user.userId;
+    const { cursor, limit = '50' } = req.query;
 
-    // Optional: You could add a quick check here to ensure req.user.userId 
-    // is either the buyerId or sellerId of this room for extra security.
+    const take = Math.min(100, Math.max(1, parseInt(limit, 10) || 50));
 
-    const messages = await prisma.chatMessage.findMany({
-      where: { roomId },
-      include: {
-        // Prisma will safely return null for the sender if this is a SYSTEM message
-        sender: { 
-          select: { 
-            name: true, 
-            role: true 
-          } 
-        }
-      },
-      orderBy: { 
-        createdAt: 'asc' // Oldest messages first, so they render top-to-bottom on the phone
-      }
+    // Verify room exists and requester is an actual participant (blocks IDOR)
+    const room = await prisma.chatRoom.findUnique({
+      where: { id: roomId },
+      select: { id: true, buyerId: true, sellerId: true },
     });
 
-    res.status(200).json({ status: 'success', data: messages });
+    if (!room) {
+      return res.status(404).json({ error: 'Chat room not found.' });
+    }
+
+    if (room.buyerId !== userId && room.sellerId !== userId) {
+      return res.status(403).json({ error: 'Access denied: you are not a participant in this chat.' });
+    }
+
+    // Fetch newest `take + 1` messages, then reverse so UI receives chronological (oldest -> newest) order
+    const rawMessages = await prisma.chatMessage.findMany({
+      where: { roomId },
+      include: {
+        sender: {
+          select: {
+            id: true,
+            name: true,
+            businessName: true,
+            role: true,
+          },
+        },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: take + 1,
+      ...(cursor ? { cursor: { id: String(cursor) }, skip: 1 } : {}),
+    });
+
+    const hasMore = rawMessages.length > take;
+    const pageDesc = hasMore ? rawMessages.slice(0, take) : rawMessages;
+    const nextCursor = hasMore ? pageDesc[pageDesc.length - 1].id : null;
+    const messages = pageDesc.reverse();
+
+    return res.status(200).json({
+      status: 'success',
+      results: messages.length,
+      nextCursor,
+      data: messages,
+    });
   } catch (error) {
-    console.error("Fetch Messages Error:", error);
-    res.status(500).json({ error: "Failed to fetch chat history." });
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ error: 'Invalid roomId parameter', details: error.issues });
+    }
+    console.error('Fetch Messages Error:', error);
+    return res.status(500).json({ error: 'Failed to fetch chat history.' });
   }
 };
 
+// ==========================================
+// 3. FETCH USER INBOX (Paginated + Sorted by Real Activity)
+// ==========================================
 export const getUserInbox = async (req, res) => {
   try {
     const userId = req.user.userId;
+    const { cursor, limit = '20' } = req.query;
 
-    const rooms = await prisma.chatRoom.findMany({
+    const take = Math.min(50, Math.max(1, parseInt(limit, 10) || 20));
+
+    const rawRooms = await prisma.chatRoom.findMany({
       where: {
-        OR: [{ buyerId: userId }, { sellerId: userId }]
+        OR: [{ buyerId: userId }, { sellerId: userId }],
       },
       include: {
-        // Fetch details of both users so the frontend can figure out who "the other guy" is
-        buyer: { select: { id: true, name: true, businessName: true } },
-        seller: { select: { id: true, name: true, businessName: true } },
-        product: { select: { name: true } },
-        // Grab only the single most recent message to display as a preview
+        buyer: { select: { id: true, name: true, businessName: true, role: true } },
+        seller: { select: { id: true, name: true, businessName: true, role: true } },
+        product: { select: { id: true, name: true, price: true, unit: true, images: true } },
         messages: {
           orderBy: { createdAt: 'desc' },
-          take: 1 
-        }
+          take: 1,
+          include: {
+            sender: { select: { id: true, name: true } },
+          },
+        },
       },
-      orderBy: { updatedAt: 'desc' } // Sort by most recently active
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      take: take + 1,
+      ...(cursor ? { cursor: { id: String(cursor) }, skip: 1 } : {}),
     });
 
-    res.status(200).json({ status: 'success', data: rooms });
+    const hasMore = rawRooms.length > take;
+    const pageRooms = hasMore ? rawRooms.slice(0, take) : rawRooms;
+    const nextCursor = hasMore ? pageRooms[pageRooms.length - 1].id : null;
+
+    const enrichedRooms = pageRooms
+      .map((room) => {
+        const isBuyer = room.buyerId === userId;
+        const lastMessage = room.messages[0] || null;
+        return {
+          ...room,
+          otherParty: isBuyer ? room.seller : room.buyer,
+          lastMessage,
+        };
+      })
+      .sort((a, b) => {
+        const aTime = new Date(a.lastMessage?.createdAt || a.updatedAt).getTime();
+        const bTime = new Date(b.lastMessage?.createdAt || b.updatedAt).getTime();
+        return bTime - aTime;
+      });
+
+    return res.status(200).json({
+      status: 'success',
+      results: enrichedRooms.length,
+      nextCursor,
+      data: enrichedRooms,
+    });
   } catch (error) {
-    console.error("Inbox Fetch Error:", error);
-    res.status(500).json({ error: "Failed to fetch inbox." });
+    console.error('Inbox Fetch Error:', error);
+    return res.status(500).json({ error: 'Failed to fetch inbox.' });
   }
 };

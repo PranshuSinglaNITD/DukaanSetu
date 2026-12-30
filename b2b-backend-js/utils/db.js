@@ -1,24 +1,36 @@
-import 'dotenv/config'; 
+import 'dotenv/config';
 import pkg from '@prisma/client';
-const { PrismaClient } = pkg;
 import pg from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 
+const { PrismaClient } = pkg;
 const { Pool } = pg;
 
-// 1. Create a connection pool to your Neon database
-const pool = new Pool({ 
+if (!process.env.DATABASE_URL) {
+  throw new Error('DATABASE_URL is missing in environment variables.');
+}
+
+const isLocalDb =
+  process.env.DATABASE_URL.includes('localhost') ||
+  process.env.DATABASE_URL.includes('127.0.0.1');
+
+// Keep idleTimeoutMillis short for Neon scale-to-zero and connectionTimeoutMillis
+// generous enough to survive a Neon cold start.
+const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  // 2. Neon requires SSL, so we explicitly enable it here
-  ssl: {
-    rejectUnauthorized: false
-  }
+  max: 10,
+  idleTimeoutMillis: 20_000,
+  connectionTimeoutMillis: 15_000,
+  ssl: isLocalDb ? false : { rejectUnauthorized: false },
 });
 
-// 3. Wrap the pool in Prisma's PostgreSQL adapter
-const adapter = new PrismaPg(pool);
+// Prevents idle socket drops from Neon from crashing the Node process
+pool.on('error', (err) => {
+  console.error('Unexpected PostgreSQL idle client error:', err.message);
+});
 
-// 4. Initialize Prisma with the adapter
+const adapter = new PrismaPg(pool);
 const prisma = new PrismaClient({ adapter });
 
+export { pool };
 export default prisma;

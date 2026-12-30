@@ -1,99 +1,152 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { StyleSheet, Text, View, TouchableOpacity, ActivityIndicator, Image } from 'react-native';
+import React, { useState, useRef, useEffect } from 'react';
+import { StyleSheet, Text, View, TouchableOpacity, ActivityIndicator, Alert, ScrollView } from 'react-native';
 import { Camera, CameraView } from 'expo-camera';
-import * as tf from '@tensorflow/tfjs';
-import '@tensorflow/tfjs-react-native';
-import { decodeJpeg } from '@tensorflow/tfjs-react-native';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as FileSystem from 'expo-file-system/legacy';
+import * as SecureStore from 'expo-secure-store';
 
-export default function QualityCheckScreen() {
+// Define the expected structure from the Qwen2-VL AI report
+interface AIQualityReport {
+  overall_purity_score: number;
+  mandi_grade: string;
+  estimated_moisture?: string;
+  foreign_matter_percentage?: number;
+  damaged_broken_percentage?: number;
+  visual_observations?: string[];
+  price_impact?: string;
+}
+
+// Define the incoming product details from the previous screen
+interface ProductDetails {
+  name: string;
+  description?: string;
+  category: string;
+  mandiName?: string;
+  price: number;
+  unit?: string;
+  stock: number;
+  estimatedShelfLifeDays: number;
+}
+
+// Typing the navigation and route props
+interface Props {
+  navigation: any; 
+  route: {
+    params: {
+      productDetails: ProductDetails;
+    };
+  };
+}
+
+const API_BASE_URL = 'https://eager-coats-begin.loca.lt/api';
+
+export default function QualityCheckScreen({ navigation, route }: Props) {
   const [hasPermission, setHasPermission] = useState<boolean | null>(null);
-  const [isTfReady, setIsTfReady] = useState(false);
-  const [countdown, setCountdown] = useState<number | null>(null);
-  const [analyzing, setAnalyzing] = useState(false);
-  const [qualityResult, setQualityResult] = useState<string | null>(null);
+  const [analyzing, setAnalyzing] = useState<boolean>(false);
+  const [qualityReport, setQualityReport] = useState<AIQualityReport | null>(null);
+  const [saving, setSaving] = useState<boolean>(false);
   
   const cameraRef = useRef<CameraView>(null);
 
-  // 1. Initialize TensorFlow and Camera Permissions on load
   useEffect(() => {
-    async function setupRequirements() {
+    (async () => {
       const { status } = await Camera.requestCameraPermissionsAsync();
       setHasPermission(status === 'granted');
-
-      // Boot up the TensorFlow engine on the phone's GPU
-      await tf.ready(); 
-      setIsTfReady(true);
-      console.log("TensorFlow Edge Engine is Ready!");
-    }
-    setupRequirements();
+    })();
   }, []);
 
-  // 2. The 3-Second Hands-Free Timer UX
-  const startQualityCheck = () => {
-    setQualityResult(null);
-    setCountdown(3);
-    
-    let timer = 3;
-    const interval = setInterval(() => {
-      timer -= 1;
-      setCountdown(timer);
-      
-      if (timer === 0) {
-        clearInterval(interval);
-        setCountdown(null);
-        captureAndAnalyzeImage();
-      }
-    }, 1000);
-  };
-
-  // 3. Capture, Resize, and Convert to Math (Tensors)
   const captureAndAnalyzeImage = async () => {
     if (!cameraRef.current) return;
     setAnalyzing(true);
 
     try {
-      // Snap the photo
       const photo = await cameraRef.current.takePictureAsync();
+      
+      if (!photo) throw new Error("Failed to capture photo");
 
-      // CNN models crash if you feed them 12-Megapixel photos. 
-      // We shrink it to 224x224 (Standard MobileNet size)
       const resizedImage = await ImageManipulator.manipulateAsync(
         photo.uri,
-        [{ resize: { width: 224, height: 224 } }],
-        { format: ImageManipulator.SaveFormat.JPEG, compress: 0.8 }
+        [{ resize: { width: 800 } }],
+        { format: ImageManipulator.SaveFormat.JPEG, compress: 0.6 }
       );
 
-      // Convert the image file to Base64, then to a Uint8Array, then to a Tensor
-      const imgB64 = await FileSystem.readAsStringAsync(resizedImage.uri, { encoding: FileSystem.EncodingType.Base64 });
-      const imgBuffer = tf.util.encodeString(imgB64, 'base64').buffer;
-      const raw = new Uint8Array(imgBuffer);
+      const imgB64 = await FileSystem.readAsStringAsync(resizedImage.uri, { 
+        encoding: FileSystem.EncodingType.Base64 
+      });
+
+      const token = await SecureStore.getItemAsync('userToken');
+
+      const response = await fetch(`${API_BASE_URL}/quality/analyze`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+          'Bypass-Tunnel-Reminder': 'true'
+        },
+        body: JSON.stringify({ imageBase64: imgB64 })
+      });
       
-      // THIS is what gets fed into the model!
-      const imageTensor = decodeJpeg(raw);
+      // 1. Read it ONCE as raw text
+      const rawText = await response.text();
+      console.log("RAW BACKEND RESPONSE:", rawText);
 
-      /* * ---------------------------------------------------------
-       * FUTURE MODEL EXECUTION GOES HERE
-       * Example:
-       * const model = await tf.loadLayersModel(bundleResourceIO(modelJson, modelWeights));
-       * const prediction = model.predict(imageTensor.expandDims(0));
-       * const highestScore = prediction.argMax().dataSync()[0];
-       * ---------------------------------------------------------
-       */
-
-      // Simulated processing time for the UI until the real model is plugged in
-      setTimeout(() => {
-        setQualityResult("Grade A - Premium Quality (94% Sound Grain)");
+      // 2. Safely check if the response is actually JSON
+      if (!rawText.startsWith('{')) {
+        Alert.alert("Server Error", `The server did not return valid data. Error: ${rawText.substring(0, 50)}`);
         setAnalyzing(false);
-      }, 1500);
+        return;
+      }
+      
+      // 3. Parse the raw text we already extracted (Do NOT use response.json() here)
+      const result = JSON.parse(rawText);
 
-      // Memory Management: Always dispose of tensors to prevent RAM crashes!
-      tf.dispose(imageTensor);
-
+      if (result.success) {
+        setQualityReport(result.data as AIQualityReport);
+      } else {
+        Alert.alert("Analysis Failed", result.message);
+      }
     } catch (error) {
-      console.error("Analysis Failed:", error);
+      console.error("Analysis Error:", error);
+      Alert.alert("Error", "Could not connect to the AI quality engine.");
+    } finally {
       setAnalyzing(false);
+    }
+  };
+
+  const handlePublishListing = async () => {
+    setSaving(true);
+    try {
+      const { productDetails } = route.params; 
+      const token = await SecureStore.getItemAsync('userToken');
+
+      const payload = {
+        ...productDetails,
+        aiQualityReport: qualityReport
+      };
+
+      const response = await fetch(`${API_BASE_URL}/products`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify(payload)
+      });
+
+      // It is perfectly safe to use response.json() here because we did NOT call response.text() first
+      const result = await response.json();
+
+      if (result.status === 'success') {
+        Alert.alert("Success!", "Product listed with AI Quality Certificate.");
+        navigation.navigate('Dashboard');
+      } else {
+        Alert.alert("Publish Failed", result.error || "Could not save listing.");
+      }
+    } catch (error) {
+      console.error("Save Error:", error);
+      Alert.alert("Error", "Failed to save the listing to the database.");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -102,38 +155,69 @@ export default function QualityCheckScreen() {
 
   return (
     <View style={styles.container}>
-      {qualityResult ? (
-        <View style={styles.resultView}>
-          <Text style={styles.resultTitle}>Quality Assessment Complete</Text>
-          <Text style={styles.resultText}>{qualityResult}</Text>
-          <TouchableOpacity style={styles.button} onPress={() => setQualityResult(null)}>
-            <Text style={styles.buttonText}>Scan Another Batch</Text>
-          </TouchableOpacity>
-        </View>
-      ) : (
-        <CameraView style={styles.camera} facing='back' ref={cameraRef}>
-          
-          {/* Overlay for alignment */}
-          <View style={styles.overlay}>
-            <View style={styles.targetBox} />
-            <Text style={styles.instructionText}>Hold grain steady inside the box</Text>
+      {qualityReport ? (
+        <ScrollView contentContainerStyle={styles.reportContainer}>
+          <View style={styles.certificateHeader}>
+            <Text style={styles.verifiedBadge}>✓ AI Verified Inspection</Text>
+            <Text style={styles.reportTitle}>Mandi Quality Certificate</Text>
           </View>
 
-          {/* Controls */}
+          <View style={styles.scoreCard}>
+            <Text style={styles.scoreLabel}>Overall Purity</Text>
+            <Text style={[
+              styles.scoreValue, 
+              { color: qualityReport.overall_purity_score > 90 ? '#28a745' : '#ffc107' }
+            ]}>
+              {qualityReport.overall_purity_score}%
+            </Text>
+            <Text style={styles.mandiGrade}>Grade: {qualityReport.mandi_grade}</Text>
+          </View>
+
+          <View style={styles.metricsBox}>
+            <Text style={styles.metricRow}>💧 Moisture: {qualityReport.estimated_moisture || 'N/A'}</Text>
+            <Text style={styles.metricRow}>🪨 Foreign Matter: {qualityReport.foreign_matter_percentage ?? 0}%</Text>
+            <Text style={styles.metricRow}>🌾 Broken Grains: {qualityReport.damaged_broken_percentage ?? 0}%</Text>
+          </View>
+
+          {qualityReport.price_impact && (
+            <View style={styles.insightBox}>
+              <Text style={styles.insightTitle}>Market Impact:</Text>
+              <Text style={styles.insightText}>{qualityReport.price_impact}</Text>
+            </View>
+          )}
+
+          <TouchableOpacity 
+            style={[styles.button, { marginTop: 20 }]} 
+            onPress={handlePublishListing}
+            disabled={saving}
+          >
+            {saving ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Text style={styles.buttonText}>Publish Listing to Market</Text>
+            )}
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.secondaryButton} onPress={() => setQualityReport(null)}>
+            <Text style={styles.secondaryButtonText}>Retake Photo</Text>
+          </TouchableOpacity>
+        </ScrollView>
+      ) : (
+        <CameraView style={styles.camera} facing='back' ref={cameraRef}>
+          <View style={styles.overlay}>
+            <View style={styles.targetBox} />
+            <Text style={styles.instructionText}>Place a handful of grain flat inside the box</Text>
+          </View>
+
           <View style={styles.controls}>
             {analyzing ? (
-              <ActivityIndicator size="large" color="#00ff00" />
-            ) : countdown !== null ? (
-              <Text style={styles.countdownText}>{countdown}</Text>
+              <View style={styles.analyzingState}>
+                <ActivityIndicator size="large" color="#00ff00" />
+                <Text style={styles.analyzingText}>AI analyzing Mandi FAQ parameters...</Text>
+              </View>
             ) : (
-              <TouchableOpacity 
-                style={[styles.button, !isTfReady && styles.buttonDisabled]} 
-                onPress={startQualityCheck}
-                disabled={!isTfReady}
-              >
-                <Text style={styles.buttonText}>
-                  {isTfReady ? "Start Quality Check" : "Loading AI Engine..."}
-                </Text>
+              <TouchableOpacity style={styles.captureButton} onPress={captureAndAnalyzeImage}>
+                <View style={styles.captureButtonInner} />
               </TouchableOpacity>
             )}
           </View>
@@ -144,17 +228,31 @@ export default function QualityCheckScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#000' },
+  container: { flex: 1, backgroundColor: '#f4f4f4' },
   camera: { flex: 1, justifyContent: 'space-between' },
   overlay: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  targetBox: { width: 250, height: 250, borderWidth: 2, borderColor: '#00ff00', borderStyle: 'dashed', backgroundColor: 'rgba(0,255,0,0.1)' },
-  instructionText: { color: '#fff', marginTop: 20, fontSize: 16, fontWeight: 'bold', backgroundColor: 'rgba(0,0,0,0.5)', padding: 10, borderRadius: 8 },
-  controls: { padding: 30, alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.6)' },
-  countdownText: { fontSize: 80, color: '#00ff00', fontWeight: 'bold' },
-  button: { backgroundColor: '#208AEF', padding: 20, borderRadius: 10, width: '80%', alignItems: 'center' },
-  buttonDisabled: { backgroundColor: '#555' },
+  targetBox: { width: 280, height: 280, borderWidth: 2, borderColor: '#00ff00', borderStyle: 'dashed', backgroundColor: 'rgba(0,255,0,0.1)', borderRadius: 10 },
+  instructionText: { color: '#fff', marginTop: 20, fontSize: 16, fontWeight: 'bold', backgroundColor: 'rgba(0,0,0,0.7)', padding: 12, borderRadius: 8, overflow: 'hidden' },
+  controls: { paddingBottom: 40, alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.5)' },
+  captureButton: { width: 80, height: 80, borderRadius: 40, backgroundColor: 'rgba(255,255,255,0.3)', justifyContent: 'center', alignItems: 'center', marginBottom: 20 },
+  captureButtonInner: { width: 65, height: 65, borderRadius: 32.5, backgroundColor: '#fff' },
+  analyzingState: { alignItems: 'center', padding: 20 },
+  analyzingText: { color: '#00ff00', marginTop: 15, fontSize: 16, fontWeight: 'bold' },
+  reportContainer: { padding: 20, paddingTop: 60, flexGrow: 1, backgroundColor: '#fff' },
+  certificateHeader: { alignItems: 'center', marginBottom: 30 },
+  verifiedBadge: { color: '#28a745', fontWeight: 'bold', fontSize: 16, backgroundColor: '#e8f5e9', paddingHorizontal: 15, paddingVertical: 5, borderRadius: 20, overflow: 'hidden' },
+  reportTitle: { fontSize: 24, fontWeight: 'bold', color: '#333', marginTop: 10 },
+  scoreCard: { backgroundColor: '#f8f9fa', padding: 25, borderRadius: 15, alignItems: 'center', marginBottom: 20, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 10, elevation: 2 },
+  scoreLabel: { fontSize: 16, color: '#666', textTransform: 'uppercase', letterSpacing: 1 },
+  scoreValue: { fontSize: 56, fontWeight: 'bold', marginVertical: 5 },
+  mandiGrade: { fontSize: 20, fontWeight: '600', color: '#333' },
+  metricsBox: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#eee', borderRadius: 12, padding: 20, marginBottom: 20 },
+  metricRow: { fontSize: 16, color: '#444', marginBottom: 12, fontWeight: '500' },
+  insightBox: { backgroundColor: '#e3f2fd', padding: 20, borderRadius: 12, marginBottom: 30 },
+  insightTitle: { fontWeight: 'bold', color: '#1565c0', marginBottom: 8, fontSize: 16 },
+  insightText: { color: '#1e88e5', fontSize: 15, lineHeight: 22 },
+  button: { backgroundColor: '#208AEF', padding: 18, borderRadius: 12, alignItems: 'center' },
   buttonText: { color: 'white', fontSize: 18, fontWeight: 'bold' },
-  resultView: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20, backgroundColor: '#fff' },
-  resultTitle: { fontSize: 24, fontWeight: 'bold', marginBottom: 10, color: '#333' },
-  resultText: { fontSize: 18, color: '#28a745', marginBottom: 30, textAlign: 'center' }
+  secondaryButton: { padding: 18, borderRadius: 12, alignItems: 'center', marginTop: 10 },
+  secondaryButtonText: { color: '#666', fontSize: 16, fontWeight: '600' }
 });

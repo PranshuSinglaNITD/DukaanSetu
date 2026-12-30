@@ -9,7 +9,6 @@ import helmet from 'helmet';
 import jwt from 'jsonwebtoken'; 
 import prisma from './utils/db.js'; 
 
-// Import Route Modules
 import authRoutes from './modules/auth/auth.routes.js';
 import userRoutes from './modules/users/users.routes.js';
 import propertyRoutes from './modules/properties/properties.routes.js';
@@ -29,6 +28,7 @@ import demandRoutes from './modules/demand/demands.routes.js';
 import reviewRoutes from './modules/review/review.routes.js';
 import chatRoutes from './modules/chat/chat.routes.js';
 import { startDemandWorkers } from './cron/demand.worker.js';
+import qualityRoutes from './modules/quality/quality.routes.js';
 
 dotenv.config();
 
@@ -72,6 +72,7 @@ app.use('/api/voice', voiceROutes);
 app.use('/api/demands', demandRoutes);
 app.use('/api/reviews', reviewRoutes);
 app.use('/api/chat', chatRoutes);
+app.use('/api/quality',qualityRoutes);
 
 startDemandWorkers();
 console.log("Background workers initialized.");

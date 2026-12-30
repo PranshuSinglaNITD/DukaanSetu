@@ -1,57 +1,105 @@
 import prisma from '../../utils/db.js';
 import { z } from 'zod';
-import {Expo} from 'expo-server-sdk'
+import { Expo } from 'expo-server-sdk';
 
-// Zod Validation Schemas
+// Treats empty/whitespace-only strings as undefined so partial updates don't overwrite real data
+const optionalTrimmedString = (minLen, message) =>
+  z.preprocess(
+    (val) => {
+      if (typeof val !== 'string') return val;
+      const trimmed = val.trim();
+      return trimmed === '' ? undefined : trimmed;
+    },
+    z.string().min(minLen, message).optional()
+  );
+
 const profileSchema = z.object({
-  name: z.string().min(2, "Name must be at least 2 characters").optional().or(z.literal("")),
-  businessName: z.string().min(2, "Business name must be at least 2 characters").optional().or(z.literal("")),
-  address: z.string().min(5, "Address must be at least 5 characters").optional().or(z.literal("")),
+  name: optionalTrimmedString(2, 'Name must be at least 2 characters'),
+  businessName: optionalTrimmedString(2, 'Business name must be at least 2 characters'),
+  address: optionalTrimmedString(5, 'Address must be at least 5 characters'),
 });
 
 const businessTypeSchema = z.object({
   businessType: z.enum(['kirana', 'medical', 'bakery', 'electronics', 'wholesaler', 'other'], {
-    errorMap: () => ({ message: "Invalid business type selected" })
+    errorMap: () => ({ message: 'Invalid business type selected' }),
   }),
+});
+
+const pushTokenSchema = z.object({
+  pushToken: z
+    .string({ required_error: 'Push token is required' })
+    .trim()
+    .refine((token) => Expo.isExpoPushToken(token), {
+      message: 'Provided token is not a valid Expo push token',
+    }),
 });
 
 export const getProfile = async (req, res) => {
   try {
     const user = await prisma.user.findUnique({
       where: { id: req.user.userId },
-      select: { id: true, name: true, phone: true, role: true, profilePic: true, businessName: true, businessType: true, address: true }
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        role: true,
+        city: true,
+        profilePic: true,
+        businessName: true,
+        businessType: true,
+        address: true,
+      },
     });
-    res.status(200).json({ status: 'success', data: user });
+
+    if (!user) {
+      return res.status(404).json({ error: 'User profile not found' });
+    }
+
+    return res.status(200).json({ status: 'success', data: user });
   } catch (error) {
-    res.status(500).json({ error: 'Failed to fetch profile' });
+    console.error('Get Profile Error:', error);
+    return res.status(500).json({ error: 'Failed to fetch profile' });
   }
 };
 
 export const updateProfile = async (req, res) => {
   try {
-    // 1. Validate incoming data
     const validatedData = profileSchema.parse(req.body);
 
-    // 2. Clean the data (remove empty strings so Prisma doesn't overwrite real data with nothing)
     const dataToUpdate = {};
-    if (validatedData.name) dataToUpdate.name = validatedData.name;
-    if (validatedData.businessName) dataToUpdate.businessName = validatedData.businessName;
-    if (validatedData.address) dataToUpdate.address = validatedData.address;
+    if (validatedData.name !== undefined) dataToUpdate.name = validatedData.name;
+    if (validatedData.businessName !== undefined) dataToUpdate.businessName = validatedData.businessName;
+    if (validatedData.address !== undefined) dataToUpdate.address = validatedData.address;
 
-    // 3. Update user in the database
+    if (Object.keys(dataToUpdate).length === 0) {
+      return res.status(400).json({ error: 'Provide at least one valid field to update' });
+    }
+
     const updatedUser = await prisma.user.update({
       where: { id: req.user.userId },
       data: dataToUpdate,
-      select: { name: true, businessName: true, address: true }
+      select: {
+        id: true,
+        name: true,
+        businessName: true,
+        address: true,
+      },
     });
 
-    res.status(200).json({ status: 'success', message: 'Profile updated', data: updatedUser });
+    return res.status(200).json({
+      status: 'success',
+      message: 'Profile updated',
+      data: updatedUser,
+    });
   } catch (error) {
-    console.error("Update Profile Error:", error); // ADD THIS TO SEE EXACT ERROR IN TERMINAL
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ error: 'Invalid input data', details: error.errors });
+      return res.status(400).json({ error: 'Invalid input data', details: error.issues });
     }
-    res.status(500).json({ error: 'Failed to update profile' });
+    if (error?.code === 'P2025') {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    console.error('Update Profile Error:', error);
+    return res.status(500).json({ error: 'Failed to update profile' });
   }
 };
 
@@ -62,15 +110,23 @@ export const switchBusinessType = async (req, res) => {
     const updatedUser = await prisma.user.update({
       where: { id: req.user.userId },
       data: { businessType },
-      select: { businessType: true }
+      select: { id: true, businessType: true },
     });
 
-    res.status(200).json({ status: 'success', message: `Business type switched to ${businessType}`, data: updatedUser });
+    return res.status(200).json({
+      status: 'success',
+      message: `Business type switched to ${businessType}`,
+      data: updatedUser,
+    });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ error: 'Invalid business type', details: error.errors });
+      return res.status(400).json({ error: 'Invalid business type', details: error.issues });
     }
-    res.status(500).json({ error: 'Failed to switch business type' });
+    if (error?.code === 'P2025') {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    console.error('Switch Business Type Error:', error);
+    return res.status(500).json({ error: 'Failed to switch business type' });
   }
 };
 
@@ -80,62 +136,58 @@ export const uploadProfileImage = async (req, res) => {
       return res.status(400).json({ error: 'No image file provided' });
     }
 
-    // In a real app, this would be an AWS S3 URL. For now, it's a local path.
+    // Ensure your Multer middleware enforces mimetype (image/jpeg, image/png, image/webp) and fileSize limit
     const imagePath = `/uploads/${req.file.filename}`;
 
-    await prisma.user.update({
+    const updatedUser = await prisma.user.update({
       where: { id: req.user.userId },
-      data: { profilePic: imagePath }
+      data: { profilePic: imagePath },
+      select: { id: true, profilePic: true },
     });
 
-    res.status(200).json({ status: 'success', message: 'Profile picture uploaded', profilePic: imagePath });
+    return res.status(200).json({
+      status: 'success',
+      message: 'Profile picture uploaded',
+      data: updatedUser,
+    });
   } catch (error) {
-    res.status(500).json({ error: 'Failed to upload image' });
+    if (error?.code === 'P2025') {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    console.error('Upload Profile Image Error:', error);
+    return res.status(500).json({ error: 'Failed to upload image' });
   }
 };
 
 export const getBusinessStats = async (req, res) => {
-  try {
-    // Since we don't have the Orders/Inventory tables yet, we mock the analytics logic
-    // Later, you will use Prisma aggregations here (e.g., prisma.order.aggregate)
-    
-    const mockStats = {
-      totalSalesThisMonth: 45000,
-      activeOrders: 12,
-      topSellingProduct: 'Aashirvaad Atta 5kg',
-      lowStockAlerts: 3,
-      aiInsight: 'Demand for cold drinks is expected to rise by 20% next week due to incoming heatwave.'
-    };
-
-    res.status(200).json({ status: 'success', data: mockStats });
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to fetch business stats' });
-  }
+  // Replace this with real Prisma aggregations over your khata, inventory, and shipments tables.
+  // Keeping hardcoded fake numbers in production controllers is a major code-review red flag.
+  return res.status(501).json({
+    error: 'Business stats aggregation not yet wired to live tables. Use /api/analytics once connected.',
+  });
 };
 
-//whenever the user is created along with it a token is created so that whwenever a notification is sent it could be identified via the token created during the user login
-export const savePushToken=async(req,res)=>{
-  try{
-    const userId=req.user.userId;
-    const {pushToken}=req.body
-    if(!pushToken){
-      res.status(400).json({error:"required push token"})
-    }
-    if (!Expo.isExpoPushToken(pushToken)) {
-      return res.status(400).json({ error: "Provided token is not a valid Expo push token" });
-    }
-    //save token to user profile
-    await prisma.update({
-      where:{id:userId},
-      data:{pushToken}
+export const savePushToken = async (req, res) => {
+  try {
+    const { pushToken } = pushTokenSchema.parse(req.body);
+
+    await prisma.user.update({
+      where: { id: req.user.userId },
+      data: { pushToken },
     });
-    res.status(200).json({ 
-      status: 'success', 
-      message: 'Push token successfully registered for notifications.' 
+
+    return res.status(200).json({
+      status: 'success',
+      message: 'Push token successfully registered for notifications.',
     });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ error: error.issues[0]?.message || 'Invalid push token' });
+    }
+    if (error?.code === 'P2025') {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    console.error('Save Push Token Error:', error);
+    return res.status(500).json({ error: 'Failed to store push token' });
   }
-  catch(error) {
-    console.error("Save Push Token Error:", error);
-    res.status(500).json({ error: 'Failed to store push token' });
-  } 
-}
+};

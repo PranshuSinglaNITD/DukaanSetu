@@ -14,6 +14,8 @@ import {
 } from 'react-native';
 import { AuthContext } from '../context/AuthContext';
 
+type TextInputRef = React.ComponentRef<typeof TextInput>;
+
 // ─── Inline SVG-style icons using Unicode/emoji fallbacks ─────────────────────
 // Replace with react-native-vector-icons or lucide-react-native if available
 const EyeIcon = ({ visible }: { visible: boolean }) => (
@@ -36,7 +38,7 @@ interface LabelledInputProps extends TextInputProps {
   suffix?: React.ReactNode;
 }
 
-const LabelledInput = React.forwardRef<TextInput, LabelledInputProps>(
+const LabelledInput = React.forwardRef<TextInputRef, LabelledInputProps>(
   ({ label, error, prefix, suffix, style, ...props }, ref) => (
     <View style={styles.fieldWrapper}>
       <Text style={styles.fieldLabel}>{label}</Text>
@@ -65,19 +67,31 @@ export default function LoginScreen({ navigation }: any) {
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<{ phone?: string; password?: string }>({});
 
-  const passwordRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInputRef>(null);
 
   // @ts-ignore
   const { login } = useContext(AuthContext);
+
+  // Supports typing 10 digits OR pasting +919810000001 / 919810000001 / 09810000001
+  const handlePhoneChange = (text: string) => {
+    let digits = text.replace(/\D/g, '');
+    if (digits.length >= 12 && digits.startsWith('91')) {
+      digits = digits.slice(2);
+    } else if (digits.length === 11 && digits.startsWith('0')) {
+      digits = digits.slice(1);
+    }
+    setPhone(digits.slice(0, 10));
+    if (errors.phone) setErrors((e) => ({ ...e, phone: undefined }));
+  };
 
   // ── Validation ───────────────────────────────────────────────────────────────
   const validate = (): boolean => {
     const newErrors: typeof errors = {};
     const digits = phone.replace(/\D/g, '');
 
-    if (!phone.trim()) {
+    if (!digits) {
       newErrors.phone = 'Phone number is required';
-    } else if (digits.length < 10) {
+    } else if (digits.length !== 10) {
       newErrors.phone = 'Enter a valid 10-digit phone number';
     }
 
@@ -97,9 +111,13 @@ export default function LoginScreen({ navigation }: any) {
 
     setLoading(true);
     try {
-      const response = await login(phone.replace(/\D/g, ''), password);
-      if (!response.success) {
-        Alert.alert('Login Failed', response.message ?? 'Please check your credentials and try again.');
+      const formattedPhone = `+91${phone.replace(/\D/g, '')}`;
+      const response = await login(formattedPhone, password);
+      if (!response?.success) {
+        Alert.alert(
+          'Login Failed',
+          response?.message ?? 'Please check your credentials and try again.'
+        );
       }
       // On success, AppNavigator automatically switches to HomeScreen
     } catch {
@@ -147,14 +165,11 @@ export default function LoginScreen({ navigation }: any) {
             placeholder="Enter 10-digit number"
             keyboardType="phone-pad"
             value={phone}
-            onChangeText={(t) => {
-              setPhone(t);
-              if (errors.phone) setErrors((e) => ({ ...e, phone: undefined }));
-            }}
+            onChangeText={handlePhoneChange}
             returnKeyType="next"
             onSubmitEditing={() => passwordRef.current?.focus()}
-            maxLength={10}
             autoComplete="tel"
+            textContentType="telephoneNumber"
             error={errors.phone}
             prefix={
               <View style={styles.phonePrefix}>
@@ -169,6 +184,8 @@ export default function LoginScreen({ navigation }: any) {
             label="Password"
             placeholder="Enter your password"
             secureTextEntry={!showPassword}
+            autoCapitalize="none"
+            autoCorrect={false}
             value={password}
             onChangeText={(t) => {
               setPassword(t);
@@ -177,6 +194,7 @@ export default function LoginScreen({ navigation }: any) {
             returnKeyType="done"
             onSubmitEditing={handleLogin}
             autoComplete="password"
+            textContentType="password"
             error={errors.password}
             suffix={
               <TouchableOpacity
@@ -232,8 +250,8 @@ export default function LoginScreen({ navigation }: any) {
 }
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
-const SAFFRON = '#f97316';   // energetic, marketplace feel
-const NAVY    = '#1e293b';   // trust, authority
+const SAFFRON = '#f97316';
+const NAVY    = '#1e293b';
 const CARD_BG = '#ffffff';
 
 const styles = StyleSheet.create({
@@ -313,9 +331,9 @@ const styles = StyleSheet.create({
   loadingRow: { flexDirection: 'row', alignItems: 'center' },
 
   // Register
-  registerRow:   { flexDirection: 'row', justifyContent: 'center', alignItems: 'center' },
-  registerPrompt:{ fontSize: 15, color: '#64748b' },
-  registerLink:  { fontSize: 15, fontWeight: '700', color: SAFFRON },
+  registerRow:    { flexDirection: 'row', justifyContent: 'center', alignItems: 'center' },
+  registerPrompt: { fontSize: 15, color: '#64748b' },
+  registerLink:   { fontSize: 15, fontWeight: '700', color: SAFFRON },
 
   // Footer
   footerNote: { textAlign: 'center', fontSize: 11, color: '#94a3b8', marginTop: 16 },

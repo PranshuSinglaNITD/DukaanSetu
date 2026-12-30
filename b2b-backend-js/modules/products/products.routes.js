@@ -6,6 +6,7 @@ import { restrictTo } from '../../middlewares/role.middleware.js';
 import { 
   createProduct, 
   getAllProducts, 
+  getMyProducts,
   updateProduct, 
   deleteProduct,
   purchaseProduct
@@ -39,6 +40,7 @@ router.get('/', getAllProducts);
 // SUPPLY SIDE (Farmers & Wholesalers)
 // ==========================================
 // Only sellers can create, update, or delete physical inventory
+router.get('/my-listings', restrictTo('FARMER', 'WHOLESALER'), getMyProducts);
 router.post('/create', restrictTo('FARMER', 'WHOLESALER'), upload.array('images', 5), createProduct);
 router.put('/:id', restrictTo('FARMER', 'WHOLESALER'), updateProduct);
 router.delete('/:id', restrictTo('FARMER', 'WHOLESALER'), deleteProduct);

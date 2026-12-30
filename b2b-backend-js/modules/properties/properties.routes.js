@@ -5,7 +5,10 @@ import { protect } from '../../middlewares/auth.middleware.js';
 import { 
   addProperty, 
   getAllProperties, 
+  getMyProperties,
   getPropertyById, 
+  updateProperty,
+  deleteProperty,
   toggleFavoriteProperty 
 } from './properties.controller.js';
 
@@ -28,9 +31,12 @@ const router = express.Router();
 
 router.use(protect)
 router.get('/', getAllProperties);
+router.get('/my-listings', getMyProperties);
 
 router.post('/create', protect, upload.array('images', 5), addProperty);
 router.post('/favorite/:id', toggleFavoriteProperty);
+router.patch('/:id', upload.array('images', 5), updateProperty);
+router.delete('/:id', deleteProperty);
 router.get('/:id', getPropertyById);
 
 export default router;
